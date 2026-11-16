@@ -57,3 +57,17 @@ test('execCapture: シグナル終了も元シェルと同じ終了値にする'
   const r = await execCapture([process.execPath, '-e', "process.kill(process.pid, 'SIGTERM')"], { env: process.env, cwd: process.cwd(), timeoutMs: 0 })
   assert.equal(r.status, 143)
 })
+
+test('execCapture: 関所へ届いた SIGTERM を子へ渡し、子の終了を待って返る', { skip: process.platform === 'win32' && 'POSIX のシグナル' }, async () => {
+  const { spawn } = await import('node:child_process')
+  const runUrl = new URL('../lib/run.mjs', import.meta.url).href
+  const child = `process.on('SIGTERM', () => { console.log('child-got-term'); process.exit(0) }); console.log('ready'); setInterval(() => {}, 1000)`
+  const script = `import { execCapture } from ${JSON.stringify(runUrl)}; const r = await execCapture([process.execPath, '-e', ${JSON.stringify(child)}], { cwd: process.cwd(), env: process.env, timeoutMs: 0, forwardOutput: true }); console.log('status', r.status)`
+  const gate = spawn(process.execPath, ['--input-type=module', '-e', script], { stdio: ['ignore', 'pipe', 'inherit'] })
+  let out = ''
+  await new Promise(resolve => gate.stdout.on('data', d => { out += d; if (out.includes('ready')) resolve() }))
+  gate.kill('SIGTERM') // 関所だけへ送る（グループへは送らない）
+  await new Promise(resolve => gate.on('close', resolve))
+  assert.match(out, /child-got-term/)
+  assert.match(out, /status 0/)
+})

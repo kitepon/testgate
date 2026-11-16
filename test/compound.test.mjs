@@ -1,10 +1,11 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, writeFileSync, readFileSync, realpathSync } from 'node:fs'
+import { mkdirSync, writeFileSync, readFileSync, realpathSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { rewriteCompound, compoundCommands } from '../lib/compound.mjs'
+import { buildRunCommand } from '../lib/rewrite.mjs'
 import { tmp } from './tmp.mjs'
 
 const bin = fileURLToPath(new URL('../bin/testgate.mjs', import.meta.url))
@@ -47,6 +48,21 @@ for (const command of [
     assert.equal(rewriteCompound(command, wrap), null)
   })
 }
+test('語中の ~ は動的にしない。語頭の ~、=~、:~ は動的のまま', () => {
+  assert.equal(rewriteCompound('dotnet test --filter FullyQualifiedName~Foo.Bar', () => null) , null) // dotnet は検出対象外でもパースは通る
+  assert.equal(compoundCommands('dotnet test --filter FullyQualifiedName~Foo').at(0).words.some(w => w.dynamic), false)
+  assert.equal(compoundCommands('dotnet test --filter "A~x|B~y"').at(0).words.some(w => w.dynamic), false)
+  for (const bad of ['npm test ~/x', 'npm test A=~/x', 'npm test a:~b', 'npm test --cwd=~/x']) {
+    assert.equal(compoundCommands(bad).at(0).words.some(w => w.dynamic), true, bad)
+    assert.equal(rewriteCompound(bad, wrap), null, bad)
+  }
+  // 引用された ~ は展開されないので固定。包む時は buildRunCommand が引用し直す（rewrite.test）。
+  assert.equal(rewriteCompound(`npm test '~/x'`, wrap).command, 'WRAPPED(npm,test,~/x)')
+})
+test('timeout と time の前置きは、本体だけを置き換える', () => {
+  const real = part => buildRunCommand({ words: part.words.map(w => w.value), argv: part.argv, node: 'N', entry: 'E', cwd: null })
+  assert.equal(rewriteCompound('cd r && timeout 300 npm test | tail; time node --test', real).command, 'cd r && timeout 300 N E run -- npm test | tail; time N E run -- node --test')
+})
 test(' && の後の改行、空行、末尾のコメントを扱う', () => {
   assert.equal(rewriteCompound('cd repo &&\n\nnpm test # last', wrap).command, 'cd repo &&\n\nWRAPPED(npm,test) # last')
   assert.equal(compoundCommands('npm test &&\n'), null)
@@ -186,4 +202,40 @@ test('シグナルで終了したテストも元の143を後続処理へ渡す',
   assert.equal(r.status, 0, r.stderr)
   assert.equal(r.stdout, '143')
   assert.equal(f.rows().at(-1).status, 143)
+})
+
+const bash = { skip: process.platform === 'win32' || !existsSync('/bin/bash') && !existsSync('/usr/bin/bash') ? 'bash が無い' : false }
+const hasTimeout = { skip: process.platform === 'win32' || spawnSync('timeout', ['--version']).status !== 0 ? 'GNU timeout が無い' : false }
+const runBash = (f, command) => spawnSync(existsSync('/bin/bash') ? '/bin/bash' : '/usr/bin/bash', ['-c', command], { cwd: f.parent, encoding: 'utf8', env: f.env })
+test('timeout N の前置きを保って包み、一部だけ実行する。終了値は元と同じ', hasTimeout, () => {
+  const f = fixture()
+  const cmd = f.hook(`cd 'repo with spaces' && timeout 60 node --test > out.log`)
+  assert.match(cmd, /timeout 60 \S*node\S* \S+testgate\.mjs run /)
+  assert.equal(f.run(cmd).status, 0)
+  const out = readFileSync(join(f.dir, 'out.log'), 'utf8')
+  assert.match(out, /a-selected/); assert.doesNotMatch(out, /b-selected/)
+  assert.equal(f.rows().at(-1).mode, 'subset')
+  f.env.TESTGATE_ADAPTERS = mockAdapters
+  writeFileSync(join(f.dir, 'mocktest.mjs'), 'process.exit(7)\n')
+  assert.equal(f.run(f.hook(`cd 'repo with spaces' && timeout 60 npm test`)).status, 7)
+})
+test('timeout が時間切れになると 124 を返し、テストの子も止まる', hasTimeout, () => {
+  const f = fixture()
+  f.env.TESTGATE_ADAPTERS = mockAdapters
+  writeFileSync(join(f.dir, 'mocktest.mjs'), `import { writeFileSync } from 'node:fs'\nwriteFileSync('child.pid', String(process.pid))\nsetTimeout(() => writeFileSync('survived', 'x'), 3000)\n`)
+  const started = Date.now()
+  const r = f.run(f.hook(`cd 'repo with spaces' && timeout 1 npm test; printf '%s' "$?"`))
+  assert.equal(r.stdout, '124', r.stderr)
+  assert.ok(Date.now() - started < 2800, '時間切れで止まる')
+  const pid = Number(readFileSync(join(f.dir, 'child.pid'), 'utf8'))
+  assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' }) // 子は残っていない
+  spawnSync(process.execPath, ['-e', 'setTimeout(()=>{}, 3200)']) // 子が生きていれば survived が出る時間を待つ
+  assert.equal(existsSync(join(f.dir, 'survived')), false)
+})
+test('time の出力（real/user/sys）は包んだ後も残る', bash, () => {
+  const f = fixture()
+  const r = runBash(f, f.hook(`cd 'repo with spaces' && time node --test > out.log`))
+  assert.equal(r.status, 0, r.stderr)
+  assert.match(r.stderr, /real\s/)
+  assert.match(readFileSync(join(f.dir, 'out.log'), 'utf8'), /a-selected/)
 })

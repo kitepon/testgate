@@ -123,7 +123,7 @@ test('PowerShell は & で包む', () => {
   const r = hook('claude', { tool_name: 'PowerShell', tool_input: { command: 'npm test' }, cwd: dir }, dir)
   assert.match(JSON.parse(r.stdout).hookSpecificOutput.updatedInput.command, /^& /)
 })
-for (const [label, command] of [['subshell', '(cd x && npm test)'], ['アダプタが扱わない', 'pytest -q'], ['テストでない', 'ls -la'], ['time の包み', 'time npm test']]) {
+for (const [label, command] of [['subshell', '(cd x && npm test)'], ['アダプタが扱わない', 'pytest -q'], ['テストでない', 'ls -la'], ['nice の包み', 'nice npm test'], ['timeout のオプション', 'timeout -k 5 30 npm test']]) {
   test(`${label}: 包まず段階0の中継（RTK と同じ出力）`, { skip: !hasRtk && 'rtk が無い' }, () => {
     const dir = repo()
     const raw = { tool_name: 'Bash', tool_input: { command }, cwd: dir }

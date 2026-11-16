@@ -24,9 +24,27 @@ test('posix: 前置きの環境変数は残り、env は外れる', () => {
   const words = ['env', 'CI=1', 'TOKEN=a b', 'npm', 'test']
   assert.equal(buildRunCommand({ ...base, words, argv: ['npm', 'test'] }), "CI=1 TOKEN='a b' /usr/bin/node /opt/testgate/current/bin/testgate.mjs run --cwd /w/repo -- npm test")
 })
-test('posix: time・nice・timeout の包みがあれば包まない', () => {
-  assert.equal(buildRunCommand({ ...base, words: ['time', 'pytest'], argv: ['pytest'] }), null)
-  assert.equal(buildRunCommand({ ...base, words: ['timeout', '30', 'pytest'], argv: ['pytest'] }), null)
+test('posix: time と timeout 数値 は元の位置のまま残し、本体だけ包む', () => {
+  const run = '/usr/bin/node /opt/testgate/current/bin/testgate.mjs run --cwd /w/repo -- pytest'
+  assert.equal(buildRunCommand({ ...base, words: ['time', 'pytest'], argv: ['pytest'] }), `time ${run}`)
+  assert.equal(buildRunCommand({ ...base, words: ['timeout', '30', 'pytest'], argv: ['pytest'] }), `timeout 30 ${run}`)
+  assert.equal(buildRunCommand({ ...base, words: ['timeout', '1.5m', 'pytest'], argv: ['pytest'] }), `timeout 1.5m ${run}`)
+  // 代入と env も元の位置に残る（timeout の後ろでは env が要る）。
+  assert.equal(buildRunCommand({ ...base, words: ['CI=1', 'timeout', '30', 'env', 'A=b c', 'time', 'pytest'], argv: ['pytest'] }), `CI=1 timeout 30 env A='b c' time ${run}`)
+})
+test('posix: timeout のオプション・nice・nohup は包まない', () => {
+  for (const prefix of [['timeout', '-k', '5', '30'], ['timeout', '--foreground', '30'], ['timeout', '-s', 'KILL', '30'], ['timeout', 'x30'], ['timeout'], ['nice'], ['nohup'], ['time', '-p']]) {
+    assert.equal(buildRunCommand({ ...base, words: [...prefix, 'pytest'], argv: ['pytest'] }), null, prefix.join(' '))
+  }
+})
+test('pwsh: time・timeout の前置きがあれば包まない', () => {
+  assert.equal(buildRunCommand({ ...base, shell: 'pwsh', words: ['timeout', '30', 'pytest'], argv: ['pytest'] }), null)
+})
+test('posix: 語頭と =・: の直後の ~ は引用し、語中の ~ は文字のまま', () => {
+  assert.equal(quotePosix('~/x'), "'~/x'")
+  assert.equal(quotePosix('A=~/x'), "'A=~/x'")
+  assert.equal(quotePosix('a:~b'), "'a:~b'")
+  assert.equal(quotePosix('FullyQualifiedName~X'), 'FullyQualifiedName~X')
 })
 test('posix: -k の式や glob は引用されて意味が残る', () => {
   const words = ['pytest', '-k', 'a and not b', 'tests/*.py']
