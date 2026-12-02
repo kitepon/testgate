@@ -1,0 +1,15 @@
+{
+  "title": "Testgate .NET adapter (dotnet test)",
+  "owner": "ジエン",
+  "botId": "bot-f7486852",
+  "scope": "adapters/dotnet/ 一式(prune.mjs を含む)。",
+  "external": false,
+  "provides": [
+    "adapter contract v0.6: adapter-dotnet (detect, select, parseOutput, stripCounts)",
+    "prune adapter contract: adapter-dotnet"
+  ],
+  "uses": [],
+  "source": [
+    "adapters/dotnet/"
+  ]
+}

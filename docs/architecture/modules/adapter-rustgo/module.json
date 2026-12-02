@@ -1,0 +1,15 @@
+{
+  "title": "Testgate Rust/Go adapter (cargo test, go test)",
+  "owner": "ジエン",
+  "botId": "bot-f7486852",
+  "scope": "adapters/rustgo/ 一式(prune.mjs を含む)。",
+  "external": false,
+  "provides": [
+    "adapter contract v0.6: adapter-rustgo (detect, select, parseOutput, stripCounts)",
+    "prune adapter contract: adapter-rustgo"
+  ],
+  "uses": [],
+  "source": [
+    "adapters/rustgo/"
+  ]
+}

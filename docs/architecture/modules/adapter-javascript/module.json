@@ -1,0 +1,14 @@
+{
+  "title": "Testgate JavaScript adapter (Jest, Vitest, node --test)",
+  "owner": "エーテル",
+  "botId": "bot-2a505f98",
+  "scope": "adapters/javascript/ 一式。detect/select/parseOutput/stripCounts。",
+  "external": false,
+  "provides": [
+    "adapter contract v0.6: adapter-javascript (detect, select, parseOutput, stripCounts)"
+  ],
+  "uses": [],
+  "source": [
+    "adapters/javascript/"
+  ]
+}

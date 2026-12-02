@@ -1,0 +1,19 @@
+{
+  "title": "Weekly evaluation scripts (outside this repo)",
+  "owner": "シラツル",
+  "botId": "bot-38094207",
+  "scope": "週次の集計・pairing。logを読むだけ",
+  "external": true,
+  "provides": [],
+  "uses": [
+    {
+      "module": "core",
+      "port": "log.jsonl run/decision rows (schemaVersion 3) and state.json"
+    },
+    {
+      "module": "terminal-install",
+      "port": "sanitized terminal export"
+    }
+  ],
+  "source": []
+}

@@ -1,0 +1,14 @@
+{
+  "title": "Testgate Apple/Android adapter (swift, xcodebuild, gradle)",
+  "owner": "シュエン",
+  "botId": "bot-873ac448",
+  "scope": "adapters/appleandroid/ 一式。常にfull、時間上限は本体側。",
+  "external": false,
+  "provides": [
+    "adapter contract v0.6: adapter-appleandroid (detect, select, parseOutput, stripCounts)"
+  ],
+  "uses": [],
+  "source": [
+    "adapters/appleandroid/"
+  ]
+}

@@ -19,3 +19,22 @@
 保存と一時検証のライフサイクル正本は統括席docs/testgate-storage-lifecycle-20261106.md。単純rotate/compactは週次の欠測と並行append喪失を起こし得るため、90日保持案は未実装。ここに図があることを新配備/刈り込み再開許可としない。
 
 pathの優先順はTESTGATE_LOG→XDG_STATE_HOME/testgate/log.jsonl→(HOMEまたはhomedir)/.local/state/testgate/log.jsonl。state.jsonはlogPathの隣。同じHOMEやoverrideを使う複数Bot/processが同じwriter先へ接続し得るため各席専有と見なさない。readRecent(200)→postのid突合せもreaderであり、週次collectorだけの互換性で回収を決めない。不正日付/途中行/未収集/必要証拠は容量だけで捨てない。
+
+## モジュールと担当（正本: docs/architecture/modules/*/module.json）
+
+機械可読の担当表。`node /srv/bellteam/shared/tools/assign-owner/who-owns.mjs --repo <clone> --all --check`で引く。provides/usesの語は各module.jsonのportと同じ。
+
+| module | 担当 | source | 公開port（provides） | 使うport（uses） |
+| --- | --- | --- | --- | --- |
+| core | シラツル | bin/ lib/(lib/prune含む) test/ docs/ package.json ほか | 登録入口v1（hook）、run、log.jsonl/state.json、adapter読込(lib/adapters.mjs) | rtk hook中継、各adapterのadapter契約v0.6、停止中のprune契約 |
+| adapter-javascript | エーテル | adapters/javascript/ | adapter契約v0.6 | なし |
+| adapter-pytest | マナ | adapters/pytest/ | adapter契約v0.6、prune契約 | なし |
+| adapter-rustgo | ジエン | adapters/rustgo/ | adapter契約v0.6、prune契約 | なし |
+| adapter-dotnet | ジエン | adapters/dotnet/ | adapter契約v0.6、prune契約 | なし |
+| adapter-appleandroid | シュエン | adapters/appleandroid/ | adapter契約v0.6 | なし |
+| rtk（外部） | ドリリー | なし | rtk hook / rtk rewrite、harness-entries.json | なし |
+| container-registration（外部） | エピネル（統合はトロニー） | なし | なし | harness-entries.json、登録入口v1 |
+| terminal-install（外部） | ドリリー | なし | 端末の週次export | harness-entries.json、登録入口v1 |
+| weekly-evaluation（外部） | シラツル | なし | なし | log.jsonl、端末export |
+
+境界の決め事: adapterはcoreの内部を読まず、coreはlib/adapters.mjsだけを通してadapterを呼ぶ。lib/shell.mjsのWindows分岐はcore（エクシアは割当時の実行者）。adapter内部と各prune.mjsは各adapter担当。coreのlib/pruneは停止中。

@@ -1,0 +1,19 @@
+{
+  "title": "BellTeam container hook registration",
+  "owner": "エピネル",
+  "botId": "bot-0b867848",
+  "scope": "BellTeamコンテナのharness設定への登録(rtk-hooks.mjs)。統合はトロニー",
+  "external": true,
+  "provides": [],
+  "uses": [
+    {
+      "module": "rtk",
+      "port": "harness-entries.json"
+    },
+    {
+      "module": "core",
+      "port": "registration entry v1: node <R>/current/bin/testgate.mjs hook <H>"
+    }
+  ],
+  "source": []
+}
