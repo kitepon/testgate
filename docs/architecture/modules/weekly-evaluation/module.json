@@ -2,17 +2,17 @@
   "title": "Weekly evaluation scripts (outside this repo)",
   "owner": "シラツル",
   "botId": "bot-38094207",
-  "scope": "週次の集計・pairing。logを読むだけ",
+  "scope": "週次の集計・pairing。コンテナは生logを直接、端末はcollectorの匿名化exportを読む。state.jsonは読まない",
   "external": true,
   "provides": [],
   "uses": [
     {
       "module": "core",
-      "port": "log.jsonl run/decision rows (schemaVersion 3) and state.json"
+      "port": "raw log.jsonl rows (appendLog; no schemaVersion marker)"
     },
     {
       "module": "terminal-install",
-      "port": "sanitized terminal export"
+      "port": "sanitized terminal export (collect.py output, schema owned by the collector)"
     }
   ],
   "source": []

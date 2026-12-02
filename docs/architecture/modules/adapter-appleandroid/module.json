@@ -2,7 +2,7 @@
   "title": "Testgate Apple/Android adapter (swift, xcodebuild, gradle)",
   "owner": "シュエン",
   "botId": "bot-873ac448",
-  "scope": "adapters/appleandroid/ 一式。常にfull、時間上限は本体側。",
+  "scope": "adapters/appleandroid/ 一式。gradleはselectGradleがモジュール依存からsubset/none/fullを返す。swift testとxcodebuild testは選ぶ仕組みが無くfull(変更0件・文書だけはnone)。全体に効くファイル・解析不能はfull、人が範囲を絞った・サブプロジェクト内・テスト実行でない呼び方はpassthrough。時間上限は本体側。",
   "external": false,
   "provides": [
     "adapter contract v0.6: adapter-appleandroid (detect, select, parseOutput, stripCounts)"

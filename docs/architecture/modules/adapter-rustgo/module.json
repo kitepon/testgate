@@ -8,7 +8,12 @@
     "adapter contract v0.6: adapter-rustgo (detect, select, parseOutput, stripCounts)",
     "prune adapter contract: adapter-rustgo"
   ],
-  "uses": [],
+  "uses": [
+    {
+      "module": "core",
+      "port": "test-only helpers: test/tmp.mjs, lib/prune/candidates.mjs, lib/prune/index.mjs, lib/prune/tmp-root.mjs"
+    }
+  ],
   "source": [
     "adapters/rustgo/"
   ]

@@ -2,13 +2,14 @@
   "title": "Testgate core (hook, gate, run, log)",
   "owner": "シラツル",
   "botId": "bot-38094207",
-  "scope": "hook入口、判定(analyze/shell/compound/rewrite)、gate decide、run、log/git、adapter呼出し、停止中のprune。設計・版採用・契約受入。",
+  "scope": "hook入口、判定(analyze/shell/compound/rewrite)、gate decide、run、log/git、adapter呼出し、停止中のprune。baseline state.json(lastFullPass)はcoreだけが読み書きする内部状態で外部の読者は無い。設計・版採用・契約受入。",
   "external": false,
   "provides": [
     "registration entry v1: node <R>/current/bin/testgate.mjs hook <H>",
     "run: node <R>/current/bin/testgate.mjs run -- <cmd>",
-    "log.jsonl run/decision rows (schemaVersion 3) and state.json",
-    "adapter loader: lib/adapters.mjs (host of adapter contract v0.6)"
+    "raw log.jsonl rows (appendLog; no schemaVersion marker)",
+    "adapter loader: lib/adapters.mjs (host of adapter contract v0.6)",
+    "test-only helpers: test/tmp.mjs, lib/prune/candidates.mjs, lib/prune/index.mjs, lib/prune/tmp-root.mjs"
   ],
   "uses": [
     {

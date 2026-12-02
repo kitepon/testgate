@@ -14,7 +14,7 @@
 | lib/log.mjs / lib/git.mjs | 記録行→log.jsonl、root→state.jsonのlastFullPass、cwd→testedState(HEAD、`git diff HEAD --binary`と未追跡ファイルの内容hash。未追跡2000件/64MBを超えるとtreeHashはnull。.gitignoreされた物は含まない)。recordFullPassは書けた時だけtrue | logは無制限append・失敗stderr。stateは最後の成功commitをrootごと上書き。別fileでatomic一体更新ではない |
 | 保存/試験 | 通常本体は依存/build生成なし。test/tmp.mjs→worker一時dir | worker exitで自己生成dir回収。SIGKILLの回収保証なし。pruneは停止中、起動しない |
 
-データフロー: ドリリーがRTKのharness-entries.json（共通置き場/rtk）へ登録入口v1のcommandを公開→BellTeam（コンテナ）が読んでharness設定へ書く（端末はドリリーが書く）。いずれも登録者がcommandをharnessのhook設定へ書く→harnessがそのcommandを呼ぶ。testgateは自前の公開ファイルを持たない。新しいhook command/event（PostToolUse等）はドリリーへ渡してRTKのファイルを変える（以降はhook入力）。harness入力→hook判定→run包み→元shellの実行時cwd→runGate→decide（Git＋state→adapter.select→passthroughならそのまま、基準無しの変更0件/noneだけestablish full）→execCapture→adapter結果読取→表示＋log。full成功→state（passthroughの成功はstateを更新しない。baselineRecordedで、どのrunがstateを書いたか分かる）。run行→外部週次collector（testedCommit・treeHash・treeStable・establish・baselineRecordedをnullable追加フィールドとして出す。schemaVersion 3のまま）→集計側のpairing（同host・同repo・同adapter・同版・同treeHash・両方treeStable=true・S=subset成功→後のF=full の組。n<30は「未評価」とn件を出す）。phase0はRTK中継＋影の判断/log、post補助はreadRecentからidを照合。log→外部週次collector→評価報告。通常実行は作業コピー/backupを作らない。
+データフロー: ドリリーがRTKのharness-entries.json（共通置き場/rtk）へ登録入口v1のcommandを公開→BellTeam（コンテナ）が読んでharness設定へ書く。端末はharness-entries.jsonを読まず、ドリリーのintegrations/rtk/register.mjsが同じcommandを端末のharness設定へ直接書く。いずれも登録者がcommandをharnessのhook設定へ書く→harnessがそのcommandを呼ぶ。testgateは自前の公開ファイルを持たない。新しいhook command/event（PostToolUse等）はドリリーへ渡してRTKのファイルを変える（以降はhook入力）。harness入力→hook判定→run包み→元shellの実行時cwd→runGate→decide（Git＋state→adapter.select→passthroughならそのまま、基準無しの変更0件/noneだけestablish full）→execCapture→adapter結果読取→表示＋log。full成功→state（passthroughの成功はstateを更新しない。baselineRecordedで、どのrunがstateを書いたか分かる）。run行（生log.jsonlの行。行自体にschemaVersionは無い）→端末ではドリリーのcollector(collect.py)が端末の生logを読み、匿名化exportを作る（testedCommit・treeHash・treeStable・establish・baselineRecordedをnullable追加フィールドとして出す。schemaVersion 3はこのexportの印）、コンテナでは集計が生logを直接読む→集計側のpairing（同host・同repo・同adapter・同版・同treeHash・両方treeStable=true・S=subset成功→後のF=full の組。n<30は「未評価」とn件を出す）。phase0はRTK中継＋影の判断/log、post補助はreadRecentからidを照合。生log→（端末はcollector、コンテナは直接）→評価報告。state.jsonは集計もcollectorも読まない。通常実行は作業コピー/backupを作らない。
 
 保存と一時検証のライフサイクル正本は統括席docs/testgate-storage-lifecycle-20261106.md。単純rotate/compactは週次の欠測と並行append喪失を起こし得るため、90日保持案は未実装。ここに図があることを新配備/刈り込み再開許可としない。
 
@@ -26,15 +26,15 @@ pathの優先順はTESTGATE_LOG→XDG_STATE_HOME/testgate/log.jsonl→(HOMEま�
 
 | module | 担当 | source | 公開port（provides） | 使うport（uses） |
 | --- | --- | --- | --- | --- |
-| core | シラツル | bin/ lib/(lib/prune含む) test/ docs/ package.json ほか | 登録入口v1（hook）、run、log.jsonl/state.json、adapter読込(lib/adapters.mjs) | rtk hook中継、各adapterのadapter契約v0.6、停止中のprune契約 |
+| core | シラツル | bin/ lib/(lib/prune含む) test/ docs/ package.json ほか | 登録入口v1（hook）、run、生log.jsonl（schemaVersion印なし）、adapter読込(lib/adapters.mjs)、試験専用helper（test/tmp.mjs、lib/prune/{candidates,index,tmp-root}.mjs）。baseline state.jsonは内部状態で読者なし | rtk hook中継、各adapterのadapter契約v0.6、停止中のprune契約 |
 | adapter-javascript | エーテル | adapters/javascript/ | adapter契約v0.6 | なし |
 | adapter-pytest | マナ | adapters/pytest/ | adapter契約v0.6、prune契約 | なし |
-| adapter-rustgo | ジエン | adapters/rustgo/ | adapter契約v0.6、prune契約 | なし |
-| adapter-dotnet | ジエン | adapters/dotnet/ | adapter契約v0.6、prune契約 | なし |
-| adapter-appleandroid | シュエン | adapters/appleandroid/ | adapter契約v0.6 | なし |
+| adapter-rustgo | ジエン | adapters/rustgo/ | adapter契約v0.6、prune契約 | 試験時のみcoreの試験専用helper |
+| adapter-dotnet | ジエン | adapters/dotnet/ | adapter契約v0.6、prune契約 | 試験時のみcoreの試験専用helper |
+| adapter-appleandroid | シュエン | adapters/appleandroid/ | adapter契約v0.6（gradleはモジュール依存でsubset/none/full、swift/xcodebuildはfull（変更0件・文書だけはnone）、絞り込み済み・サブプロジェクト内・テスト実行でない呼び方はpassthrough） | なし |
 | rtk（外部） | ドリリー | なし | rtk hook / rtk rewrite、harness-entries.json | なし |
 | container-registration（外部） | エピネル（統合はトロニー） | なし | なし | harness-entries.json、登録入口v1 |
-| terminal-install（外部） | ドリリー | なし | 端末の週次export | harness-entries.json、登録入口v1 |
-| weekly-evaluation（外部） | シラツル | なし | なし | log.jsonl、端末export |
+| terminal-install（外部） | ドリリー | なし | 端末の匿名化export（collect.pyが端末の生logから作る。schemaはcollector所有） | 登録入口v1（integrations/rtk/register.mjsで端末設定へ直接登録。harness-entries.jsonは読まない）、生log.jsonl |
+| weekly-evaluation（外部） | シラツル | なし | なし | コンテナの生log.jsonl（直接）、端末の匿名化export |
 
-境界の決め事: adapterはcoreの内部を読まず、coreはlib/adapters.mjsだけを通してadapterを呼ぶ。lib/shell.mjsのWindows分岐はcore（エクシアは割当時の実行者）。adapter内部と各prune.mjsは各adapter担当。coreのlib/pruneは停止中。
+境界の決め事: 実行時、adapterはcoreの内部を読まず、coreはlib/adapters.mjsだけを通してadapterを呼ぶ。例外は試験時のみ: rustgoとdotnetのadapter試験がcoreの試験専用helper（上表）をimportする。log/stateの区別: 生log.jsonlはcoreが書く（schemaVersion印なし）。baseline state.json（lastFullPass）はcoreだけが読み書きする。週次の集計はコンテナでは生logを直接読み、端末ではドリリーのcollectorが端末の生logから作る匿名化exportを読む（schema付きはこのexport）。lib/shell.mjsのWindows分岐はcore（エクシアは割当時の実行者）。adapter内部と各prune.mjsは各adapter担当。coreのlib/pruneは停止中。
