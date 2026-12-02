@@ -1,0 +1,21 @@
+{
+  "title": "Terminal install and registration (rabbit, Mac, fox)",
+  "owner": "ドリリー",
+  "botId": "bot-7fdb0410",
+  "scope": "端末への配布(current)と、端末harness設定への登録(integrations/rtk/register.mjs、harness-entries.jsonは読まない)、端末の生logを読む週次collector(collect.py)が渡す匿名化export。",
+  "external": true,
+  "provides": [
+    "sanitized terminal export (collect.py output, schema owned by the collector)"
+  ],
+  "uses": [
+    {
+      "module": "core",
+      "port": "registration entry v1: node <R>/current/bin/testgate.mjs hook <H>"
+    },
+    {
+      "module": "core",
+      "port": "raw log.jsonl rows (appendLog; no schemaVersion marker)"
+    }
+  ],
+  "source": []
+}

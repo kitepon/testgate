@@ -1,0 +1,15 @@
+{
+  "title": "Testgate Python adapter (pytest, unittest)",
+  "owner": "マナ",
+  "botId": "bot-f07ec4c4",
+  "scope": "adapters/pytest/ 一式(py/ と prune.mjs を含む)。",
+  "external": false,
+  "provides": [
+    "adapter contract v0.6: adapter-pytest (detect, select, parseOutput, stripCounts)",
+    "prune adapter contract: adapter-pytest"
+  ],
+  "uses": [],
+  "source": [
+    "adapters/pytest/"
+  ]
+}

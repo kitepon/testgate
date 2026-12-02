@@ -1,0 +1,13 @@
+{
+  "title": "RTK (hook relay and harness-entries publisher)",
+  "owner": "ドリリー",
+  "botId": "bot-7fdb0410",
+  "scope": "RTK製品とhook公開仕様。testgateは自前の公開ファイルを持たない",
+  "external": true,
+  "provides": [
+    "rtk hook <H> / rtk rewrite",
+    "harness-entries.json"
+  ],
+  "uses": [],
+  "source": []
+}
