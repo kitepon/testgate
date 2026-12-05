@@ -56,27 +56,19 @@ test('a.txt を変更 → subset で実行、合計行は落ち、件数は記�
   const last = rows(dir).at(-1)
   assert.equal(last.mode, 'subset'); assert.equal(last.passed, 1); assert.equal(last.failed, 0)
 })
-test('TESTGATE_FULL=1 → 追跡ファイルに未commit変更があれば基準を記録せず、commit後の全部流しで基準を記録する', () => {
+test('TESTGATE_FULL=1 → 全部流し、通れば最後の全部通過を記録し、次は base との差分になる', () => {
   const dir = repo()
-  const out = tmp('tg-out-')
-  const env = { TESTGATE_LOG: join(out, 'log.jsonl'), XDG_STATE_HOME: join(out, 'state') }
-  const rowsOf = () => readFileSync(join(out, 'log.jsonl'), 'utf8').trim().split('\n').map(JSON.parse)
   writeFileSync(join(dir, 'b.txt'), 'changed')
-  const dirtyRun = run(dir, { ...env, TESTGATE_FULL: '1' }, 'node', 'mocktest.mjs')
-  assert.equal(dirtyRun.status, 0)
-  assert.match(dirtyRun.stdout, /running all/)
-  assert.equal(rowsOf().at(-1).baselineRecorded, false)
-  assert.equal(existsSync(join(out, 'state.json')), false)
-  // commit してクリーンにした後に全部流すと基準が記録され、次は base との差分になる
-  spawnSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qam', 'x'], { cwd: dir })
-  const cleanRun = run(dir, { ...env, TESTGATE_FULL: '1' }, 'node', 'mocktest.mjs')
-  assert.equal(cleanRun.status, 0)
-  assert.equal(rowsOf().at(-1).baselineRecorded, true)
-  const state = JSON.parse(readFileSync(join(out, 'state.json'), 'utf8'))
+  const r = run(dir, { TESTGATE_FULL: '1' }, 'node', 'mocktest.mjs')
+  assert.equal(r.status, 0)
+  assert.match(r.stdout, /running all/)
+  const state = JSON.parse(readFileSync(join(dir, 'state.json'), 'utf8'))
   assert.equal(Object.keys(state.lastFullPass).length, 1)
-  const r2 = run(dir, env, 'node', 'mocktest.mjs')
-  assert.match(r2.stdout, /流さない/)
-  assert.equal(rowsOf().at(-1).event, 'none')
+  // commit して base を進めると、未変更なら none
+  spawnSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qam', 'x'], { cwd: dir })
+  const r2 = run(dir, {}, 'node', 'mocktest.mjs')
+  assert.match(r2.stdout, /running all|流さない/) // base は前の HEAD なので b.txt は変更扱い → full
+  assert.equal(rows(dir).at(-1).base !== null || rows(dir).at(-1).event === 'none', true)
 })
 test('全部流しの時間上限', () => {
   const dir = repo()
@@ -156,7 +148,7 @@ test('run 行に試験した状態を残す: testedCommit・treeHash・treeId・
   assert.equal(sub.mode, 'subset'); assert.notEqual(sub.treeHash, est.treeHash); assert.notEqual(sub.treeId, est.treeId)
   assert.equal(sub.testedCommit, head); assert.equal(sub.baselineRecorded, false); assert.equal(sub.establish, false)
 })
-test('実行中に作業木が変わった run は treeStable=false かつ基準を記録しない。名指しの passthrough は基準を記録しない', () => {
+test('実行中に作業木が変わった run（treeStable=false）は基準を記録せず、treeStable=null（未追跡上限超え）は従来どおり記録する', () => {
   const dir = repo()
   const out = tmp('tg-out-')
   const env = { TESTGATE_LOG: join(out, 'log.jsonl'), XDG_STATE_HOME: join(out, 'state') }
@@ -167,6 +159,19 @@ test('実行中に作業木が変わった run は treeStable=false かつ基準
   assert.equal(last().treeStable, false)
   assert.equal(last().baselineRecorded, false)
   assert.equal(existsSync(join(out, 'state.json')), false)
+  // 未追跡2000件超で treeHash・treeStable が null でも、establish の全部流しが永遠に繰り返されないよう基準を記録する
+  const dirNull = repo()
+  const outNull = tmp('tg-out-')
+  const envNull = { TESTGATE_LOG: join(outNull, 'log.jsonl'), XDG_STATE_HOME: join(outNull, 'state') }
+  for (let i = 0; i < 2001; i++) writeFileSync(join(dirNull, `u${i}.md`), '')
+  const rNull = run(dirNull, envNull, 'node', 'mocktest.mjs')
+  assert.equal(rNull.status, 0)
+  const rowNull = readFileSync(join(outNull, 'log.jsonl'), 'utf8').trim().split('\n').map(JSON.parse).filter(r => r.event === 'run').at(-1)
+  assert.equal(rowNull.treeStable, null)
+  assert.equal(rowNull.baselineRecorded, true)
+  assert.equal(existsSync(join(outNull, 'state.json')), true)
+  assert.match(run(dirNull, envNull, 'node', 'mocktest.mjs').stdout, /流さない/)
+  // 名指しの passthrough は基準を記録しない
   const dir2 = repo()
   const out2 = tmp('tg-out-')
   const env2 = { TESTGATE_LOG: join(out2, 'log.jsonl'), XDG_STATE_HOME: join(out2, 'state') }

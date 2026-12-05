@@ -218,7 +218,8 @@ async function runGate(args) {
   const ok = res.status === 0 && !res.timedOut
   const after = testedState(cwd)
   const tested = testedFields(before, after)
-  const baselineRecorded = ok && d.mode === 'full' && d.root && tested.treeStable === true ? recordFullPass(d.root, process.env) : false
+  // treeStable が null（未追跡2000件/64MB超や git 失敗）の置き場で基準が永遠に作られないのを防ぐため、実行中に変わった false だけ止める。
+  const baselineRecorded = ok && d.mode === 'full' && d.root && tested.treeStable !== false ? recordFullPass(d.root, process.env) : false
   await appendLog({ phase: 1, event: 'run', invocationId, harness, session, cwd, root: d.root ?? repoRoot(cwd), command: argv.join(' '), ran: d.argv.join(' '), adapter: d.adapter, mode: d.mode, reason: d.reason, base: d.base, changedCount: d.changedCount, status: res.status, timedOut: res.timedOut, durationMs: res.durationMs, passed: parsed.passed, failed: parsed.failed, skipped: parsed.skipped, errors: parsed.errors, ...tested, establish: d.establish === true, baselineRecorded })
   if (originalShell !== undefined) {
     if (res.timedOut) process.stderr.write(`testgate: 全部流しが ${limitMs / 1000} 秒を超えたので止めた。\n`)
@@ -229,7 +230,7 @@ async function runGate(args) {
   if (!shown.endsWith('\n')) process.stdout.write('\n')
   if (res.timedOut) process.stdout.write(`testgate: 全部流しが ${limitMs / 1000} 秒を超えたので止めた。速くするか、分けるか、消すこと。\n`)
   else if (d.mode === 'subset') process.stdout.write(`testgate: 変更に関わる分だけ流した（${d.reason}）。全部流すには TESTGATE_FULL=1。\n`)
-  else if (d.establish) process.stdout.write(`testgate: ${d.reason}。${baselineRecorded ? '通ったので、次からはこの commit との差分だけ流す。' : ok ? '通ったが作業木に未commitの変更または実行中の変化があったため基準は作らない。' : '失敗があるので基準は作らない。通るまでは、変更に関わるテストが無い時も全部流す。'}\n`)
+  else if (d.establish) process.stdout.write(`testgate: ${d.reason}。${baselineRecorded ? '通ったので、次からはこの commit との差分だけ流す。' : ok ? '通ったが実行中に作業木が変わったため基準は作らない。' : '失敗があるので基準は作らない。通るまでは、変更に関わるテストが無い時も全部流す。'}\n`)
   else if (d.mode === 'passthrough') process.stdout.write(`testgate: 絞れなかったのでそのまま流した（${d.reason}）。\n`)
   return res.timedOut ? 124 : res.status
 }

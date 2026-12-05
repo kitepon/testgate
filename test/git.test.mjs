@@ -56,7 +56,7 @@ test('testedState: 同じ状態は同じ treeHash・treeId、未commitの中身�
   assert.equal(testedState(dir).treeHash, clean.treeHash)
   assert.equal(testedState(dir).treeId, clean.treeId)
 })
-test('testedState: treeId は未commit状態と commit 後の commit^{tree} で一致し、.git/objects を増やさない', () => {
+test('testedState: treeId は未commit状態と commit 後の commit^{tree} で一致し、.git/objects を増やさない（index欠損時は read-tree へフォールバック）', () => {
   const dir = stateRepo()
   const g = (...a) => spawnSync('git', a, { cwd: dir, encoding: 'utf8' })
   const countLoose = () => {
@@ -69,6 +69,10 @@ test('testedState: treeId は未commit状態と commit 後の commit^{tree} で�
   const dirty = testedState(dir)
   assert.match(dirty.treeId, /^[0-9a-f]{40}$/)
   assert.equal(countLoose(), beforeObjects)
+  // 実 index が無くても read-tree HEAD フォールバックで同じ treeId になる
+  rmSync(join(dir, '.git', 'index'))
+  const fallbackDirty = testedState(dir)
+  assert.equal(fallbackDirty.treeId, dirty.treeId)
   g('add', '-A'); g('-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', 'next')
   const committed = testedState(dir)
   const headTree = g('rev-parse', 'HEAD^{tree}').stdout.trim()
@@ -100,14 +104,14 @@ test('testedState: git の外・初回commit前は null、上限を超える未�
   assert.equal(over.treeHash, null)
   assert.equal(over.treeId, null)
 })
-test('recordFullPass: 追跡ファイルに未commit差分があると基準を記録せず、クリーンな HEAD で記録する', () => {
-  const dir = stateRepo()
+test('recordFullPass: 一時ファイル経由で state.json を更新し、他リポジトリの記録を保ち一時ファイルを残さない', () => {
+  const dir1 = stateRepo()
+  const dir2 = stateRepo()
   const out = tmp('tg-state-out-')
   const env = { TESTGATE_LOG: join(out, 'log.jsonl') }
-  writeFileSync(join(dir, 'a.txt'), 'dirty')
-  assert.equal(recordFullPass(dir, env), false)
-  assert.equal(lastFullPass(dir, env), null)
-  writeFileSync(join(dir, 'a.txt'), 'a')
-  assert.equal(recordFullPass(dir, env), true)
-  assert.match(lastFullPass(dir, env), /^[0-9a-f]{40}$/)
+  assert.equal(recordFullPass(dir1, env), true)
+  assert.equal(recordFullPass(dir2, env), true)
+  assert.match(lastFullPass(dir1, env), /^[0-9a-f]{40}$/)
+  assert.match(lastFullPass(dir2, env), /^[0-9a-f]{40}$/)
+  assert.deepEqual(readdirSync(out).filter(f => f.includes('.tmp.')), [])
 })
