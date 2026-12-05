@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { writeFileSync, readFileSync, existsSync, mkdirSync } from 'node:fs'
+import { writeFileSync, readFileSync, existsSync, mkdirSync, realpathSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tmp } from './tmp.mjs'
@@ -56,19 +56,27 @@ test('a.txt を変更 → subset で実行、合計行は落ち、件数は記�
   const last = rows(dir).at(-1)
   assert.equal(last.mode, 'subset'); assert.equal(last.passed, 1); assert.equal(last.failed, 0)
 })
-test('TESTGATE_FULL=1 → 全部流し、通れば最後の全部通過を記録し、次は base との差分になる', () => {
+test('TESTGATE_FULL=1 → 追跡ファイルに未commit変更があれば基準を記録せず、commit後の全部流しで基準を記録する', () => {
   const dir = repo()
+  const out = tmp('tg-out-')
+  const env = { TESTGATE_LOG: join(out, 'log.jsonl'), XDG_STATE_HOME: join(out, 'state') }
+  const rowsOf = () => readFileSync(join(out, 'log.jsonl'), 'utf8').trim().split('\n').map(JSON.parse)
   writeFileSync(join(dir, 'b.txt'), 'changed')
-  const r = run(dir, { TESTGATE_FULL: '1' }, 'node', 'mocktest.mjs')
-  assert.equal(r.status, 0)
-  assert.match(r.stdout, /running all/)
-  const state = JSON.parse(readFileSync(join(dir, 'state.json'), 'utf8'))
-  assert.equal(Object.keys(state.lastFullPass).length, 1)
-  // commit して base を進めると、未変更なら none
+  const dirtyRun = run(dir, { ...env, TESTGATE_FULL: '1' }, 'node', 'mocktest.mjs')
+  assert.equal(dirtyRun.status, 0)
+  assert.match(dirtyRun.stdout, /running all/)
+  assert.equal(rowsOf().at(-1).baselineRecorded, false)
+  assert.equal(existsSync(join(out, 'state.json')), false)
+  // commit してクリーンにした後に全部流すと基準が記録され、次は base との差分になる
   spawnSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qam', 'x'], { cwd: dir })
-  const r2 = run(dir, {}, 'node', 'mocktest.mjs')
-  assert.match(r2.stdout, /running all|流さない/) // base は前の HEAD なので b.txt は変更扱い → full
-  assert.equal(rows(dir).at(-1).base !== null || rows(dir).at(-1).event === 'none', true)
+  const cleanRun = run(dir, { ...env, TESTGATE_FULL: '1' }, 'node', 'mocktest.mjs')
+  assert.equal(cleanRun.status, 0)
+  assert.equal(rowsOf().at(-1).baselineRecorded, true)
+  const state = JSON.parse(readFileSync(join(out, 'state.json'), 'utf8'))
+  assert.equal(Object.keys(state.lastFullPass).length, 1)
+  const r2 = run(dir, env, 'node', 'mocktest.mjs')
+  assert.match(r2.stdout, /流さない/)
+  assert.equal(rowsOf().at(-1).event, 'none')
 })
 test('全部流しの時間上限', () => {
   const dir = repo()
@@ -125,7 +133,7 @@ test('基準なし・変更なしでも、アダプタが passthrough（名指�
   run(dir, env, 'node', 'mocktest.mjs', '--named')
   assert.equal(existsSync(join(out, 'state.json')), false)
 })
-test('run 行に試験した状態を残す: testedCommit・treeHash・treeStable・establish・baselineRecorded', () => {
+test('run 行に試験した状態を残す: testedCommit・treeHash・treeId・treeStable・root・version・establish・baselineRecorded', () => {
   const dir = repo()
   const out = tmp('tg-out-')
   const env = { TESTGATE_LOG: join(out, 'log.jsonl'), XDG_STATE_HOME: join(out, 'state') }
@@ -134,20 +142,21 @@ test('run 行に試験した状態を残す: testedCommit・treeHash・treeStabl
   // 基準作りの全部流し（成功）→ 基準を記録した run
   run(dir, env, 'node', 'mocktest.mjs')
   const est = rowsOf().at(-1)
-  assert.equal(est.testedCommit, head); assert.match(est.treeHash, /^[0-9a-f]{64}$/)
+  assert.equal(est.testedCommit, head); assert.match(est.treeHash, /^[0-9a-f]{64}$/); assert.match(est.treeId, /^[0-9a-f]{40}$/)
+  assert.equal(est.root, realpathSync(dir)); assert.match(est.version, /^\d+\.\d+\.\d+/)
   assert.equal(est.treeStable, true); assert.equal(est.establish, true); assert.equal(est.baselineRecorded, true)
-  // 同じ状態でもう一度（TESTGATE_FULL）→ 同じ treeHash、establish ではない
+  // 同じ状態でもう一度（TESTGATE_FULL）→ 同じ treeHash・treeId、establish ではない
   run(dir, { ...env, TESTGATE_FULL: '1' }, 'node', 'mocktest.mjs')
   const again = rowsOf().at(-1)
-  assert.equal(again.treeHash, est.treeHash); assert.equal(again.establish, false); assert.equal(again.baselineRecorded, true)
-  // 未commitの変更 → subset。treeHash が変わり、基準は記録しない
+  assert.equal(again.treeHash, est.treeHash); assert.equal(again.treeId, est.treeId); assert.equal(again.establish, false); assert.equal(again.baselineRecorded, true)
+  // 未commitの変更 → subset。treeHash・treeId が変わり、基準は記録しない
   writeFileSync(join(dir, 'a.txt'), 'changed')
   run(dir, env, 'node', 'mocktest.mjs')
   const sub = rowsOf().at(-1)
-  assert.equal(sub.mode, 'subset'); assert.notEqual(sub.treeHash, est.treeHash)
+  assert.equal(sub.mode, 'subset'); assert.notEqual(sub.treeHash, est.treeHash); assert.notEqual(sub.treeId, est.treeId)
   assert.equal(sub.testedCommit, head); assert.equal(sub.baselineRecorded, false); assert.equal(sub.establish, false)
 })
-test('実行中に作業木が変わった run は treeStable=false。名指しの passthrough は基準を記録しない', () => {
+test('実行中に作業木が変わった run は treeStable=false かつ基準を記録しない。名指しの passthrough は基準を記録しない', () => {
   const dir = repo()
   const out = tmp('tg-out-')
   const env = { TESTGATE_LOG: join(out, 'log.jsonl'), XDG_STATE_HOME: join(out, 'state') }
@@ -156,6 +165,8 @@ test('実行中に作業木が変わった run は treeStable=false。名指し�
   spawnSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qam', 'edits'], { cwd: dir })
   run(dir, env, 'node', 'mocktest.mjs')
   assert.equal(last().treeStable, false)
+  assert.equal(last().baselineRecorded, false)
+  assert.equal(existsSync(join(out, 'state.json')), false)
   const dir2 = repo()
   const out2 = tmp('tg-out-')
   const env2 = { TESTGATE_LOG: join(out2, 'log.jsonl'), XDG_STATE_HOME: join(out2, 'state') }
