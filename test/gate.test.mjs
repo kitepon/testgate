@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { writeFileSync, readFileSync, existsSync, mkdirSync, realpathSync } from 'node:fs'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tmp } from './tmp.mjs'
 
@@ -135,7 +135,7 @@ test('run 行に試験した状態を残す: testedCommit・treeHash・treeId・
   run(dir, env, 'node', 'mocktest.mjs')
   const est = rowsOf().at(-1)
   assert.equal(est.testedCommit, head); assert.match(est.treeHash, /^[0-9a-f]{64}$/); assert.match(est.treeId, /^[0-9a-f]{40}$/)
-  assert.equal(est.root, realpathSync(dir)); assert.match(est.version, /^\d+\.\d+\.\d+/)
+  assert.equal(resolve(est.root), realpathSync(dir)); // root は git の表記（Windows は / 区切り、state.json の鍵と同じ） assert.match(est.version, /^\d+\.\d+\.\d+/)
   assert.equal(est.treeStable, true); assert.equal(est.establish, true); assert.equal(est.baselineRecorded, true)
   // 同じ状態でもう一度（TESTGATE_FULL）→ 同じ treeHash・treeId、establish ではない
   run(dir, { ...env, TESTGATE_FULL: '1' }, 'node', 'mocktest.mjs')
