@@ -27,6 +27,7 @@ function repo() {
 const envFor = (dir, extra = {}) => ({ ...process.env, TESTGATE_PHASE: '1', TESTGATE_ADAPTERS: adapters, TESTGATE_LOG: join(dir, 'log.jsonl'), XDG_STATE_HOME: join(dir, 'state'), ...extra })
 const hook = (harness, event, dir, extra) => spawnSync('node', [bin, 'hook', harness], { input: JSON.stringify(event), encoding: 'utf8', env: envFor(dir, extra) })
 const rows = dir => readFileSync(join(dir, 'log.jsonl'), 'utf8').trim().split('\n').map(JSON.parse)
+const stripInvocationId = cmd => cmd.replace(/ --invocation-id [0-9a-f-]+/, ' --invocation-id <ID>')
 
 test('claude: npm test を run に包み、OSのshellで流すと a だけ走る', () => {
   const dir = repo()
@@ -35,10 +36,11 @@ test('claude: npm test を run に包み、OSのshellで流すと a だけ走る
   assert.equal(r.status, 0, r.stderr)
   const out = JSON.parse(r.stdout)
   const cmd = out.hookSpecificOutput.updatedInput.command
-  assert.match(cmd, / run --cwd .* -- npm test$/)
+  assert.match(cmd, / run --cwd .* --invocation-id [0-9a-f-]+ --harness claude --session s -- npm test$/)
   assert.equal(out.hookSpecificOutput.updatedInput.description, 'd')
   const row = rows(dir).at(-1)
   assert.equal(row.phase, 1); assert.equal(row.event, 'rewrite'); assert.equal(row.adapter, 'mocknpm'); assert.equal(row.id, 'toolu_p1')
+  assert.match(row.invocationId, /^[0-9a-f-]+$/)
   // 包んだコマンドをそのまま流す（席が実行するのと同じ道）
   const x = runWrapped(cmd, dir)
   assert.equal(x.status, 0, x.stderr)
@@ -47,6 +49,8 @@ test('claude: npm test を run に包み、OSのshellで流すと a だけ走る
   assert.match(x.stdout, /変更に関わる分だけ流した/)
   const last = rows(dir).at(-1)
   assert.equal(last.event, 'run'); assert.equal(last.mode, 'subset'); assert.equal(last.passed, 1)
+  assert.equal(last.invocationId, row.invocationId); assert.equal(last.harness, 'claude'); assert.equal(last.session, 's')
+  assert.match(last.version, /^\d+\.\d+\.\d+/)
 })
 test('POSIXの前置き環境変数（TESTGATE_FULL=1）は包んだ後も効く', { skip: windows && 'POSIXの環境変数構文' }, () => {
   const dir = repo()
@@ -62,7 +66,7 @@ test('codex / cursor / grok の形', () => {
   if (windows) {
     // Codex の Bash 道具は Windows では PowerShell 構文なので、& で包む（shellPlan）。workdir が無いので --cwd は付かない
     const c = JSON.parse(hook('codex', { tool_name: 'Bash', tool_input: { command: 'npm test' }, cwd: dir, tool_use_id: 'call_1' }, dir).stdout)
-    assert.match(c.hookSpecificOutput.updatedInput.command, /^& .* run -- npm test$/)
+    assert.match(c.hookSpecificOutput.updatedInput.command, /^& .* run --invocation-id [0-9a-f-]+ --harness codex -- npm test$/)
     assert.doesNotMatch(c.hookSpecificOutput.updatedInput.command, / --cwd /)
     for (const [harness, event] of [
       ['cursor', { command: 'npm test', cwd: dir, workspace_roots: [dir] }],
@@ -77,7 +81,7 @@ test('codex / cursor / grok の形', () => {
     return
   }
   const c = JSON.parse(hook('codex', { tool_name: 'Bash', tool_input: { command: 'npm test' }, cwd: dir, tool_use_id: 'call_1' }, dir).stdout)
-  assert.equal(c.hookSpecificOutput.permissionDecision, 'allow'); assert.match(c.hookSpecificOutput.updatedInput.command, / run -- npm test$/)
+  assert.equal(c.hookSpecificOutput.permissionDecision, 'allow'); assert.match(c.hookSpecificOutput.updatedInput.command, / run --invocation-id [0-9a-f-]+ --harness codex -- npm test$/)
   assert.doesNotMatch(c.hookSpecificOutput.updatedInput.command, / --cwd /) // workdir が無い codex は --cwd を付けない（unified exec は workdir を hook に渡さない）
   const u = JSON.parse(hook('cursor', { command: 'npm test', cwd: dir, workspace_roots: [dir] }, dir).stdout)
   assert.equal(u.permission, 'allow'); assert.match(u.updated_input.command, / run --cwd /)
@@ -91,13 +95,13 @@ test('codex: workdir が hook に来ない時（unified exec の exec_command）
   const r = hook('codex', { tool_name: 'Bash', tool_input: { command: 'npm test' }, cwd: dir, tool_use_id: 'call_i1' }, dir)
   assert.equal(r.status, 0, r.stderr)
   const cmd = JSON.parse(r.stdout).hookSpecificOutput.updatedInput.command
-  assert.doesNotMatch(cmd, / --cwd /); assert.match(cmd, / run -- npm test$/)
+  assert.doesNotMatch(cmd, / --cwd /); assert.match(cmd, / run --invocation-id [0-9a-f-]+ --harness codex -- npm test$/)
   assert.equal(rows(dir).at(-1).inheritCwd, true)
   const x = spawnSync('sh', ['-c', cmd], { cwd: sub, encoding: 'utf8', env: envFor(sub) })
   assert.equal(x.status, 0, x.stderr)
   assert.match(x.stdout, /running a/) // sub の変更に合わせて a だけ流れた（dir ではなく sub で動いた証拠）
   const last = rows(sub).at(-1)
-  assert.equal(last.event, 'run'); assert.equal(last.cwd, realpathSync(sub)); assert.equal(last.mode, 'subset')
+  assert.equal(last.event, 'run'); assert.equal(last.cwd, realpathSync(sub)); assert.equal(last.mode, 'subset'); assert.equal(last.harness, 'codex')
 })
 test('codex: tool_input.workdir があれば包んだ run の --cwd はそこ（相対なら cwd 基準）', { skip: windows && 'Windows では codex を中継する' }, () => {
   const dir = repo()
@@ -105,7 +109,7 @@ test('codex: tool_input.workdir があれば包んだ run の --cwd はそこ（
   const abs = JSON.parse(hook('codex', { tool_name: 'Bash', tool_input: { command: 'npm test', workdir: sub }, cwd: dir, tool_use_id: 'call_w1' }, dir).stdout)
   assert.match(abs.hookSpecificOutput.updatedInput.command, new RegExp(` run --cwd ${sub.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} `))
   const rel = JSON.parse(hook('codex', { tool_name: 'Bash', tool_input: { command: 'npm test', workdir: relative(dir, sub) }, cwd: dir, tool_use_id: 'call_w2' }, dir).stdout)
-  assert.equal(rel.hookSpecificOutput.updatedInput.command, abs.hookSpecificOutput.updatedInput.command)
+  assert.equal(stripInvocationId(rel.hookSpecificOutput.updatedInput.command), stripInvocationId(abs.hookSpecificOutput.updatedInput.command))
   const rows2 = rows(dir).filter(r => r.id === 'call_w1' || r.id === 'call_w2')
   assert.equal(rows2.length, 2); for (const r of rows2) assert.equal(r.cwd, sub)
 })

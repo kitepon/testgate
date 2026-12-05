@@ -14,7 +14,7 @@
     },
     {
       "module": "core",
-      "port": "raw log.jsonl rows (appendLog; no schemaVersion marker)"
+      "port": "raw log.jsonl rows (appendLog; no schemaVersion marker; version on all rows, invocationId on rewrites, harness/session/root on run/none, treeId on run [content tree id; equals commit^{tree}; null when unknown])"
     }
   ],
   "source": []

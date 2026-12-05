@@ -1,8 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { writeFileSync, readFileSync, existsSync, mkdirSync } from 'node:fs'
-import { join } from 'node:path'
+import { writeFileSync, readFileSync, existsSync, mkdirSync, realpathSync } from 'node:fs'
+import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tmp } from './tmp.mjs'
 
@@ -125,7 +125,7 @@ test('基準なし・変更なしでも、アダプタが passthrough（名指�
   run(dir, env, 'node', 'mocktest.mjs', '--named')
   assert.equal(existsSync(join(out, 'state.json')), false)
 })
-test('run 行に試験した状態を残す: testedCommit・treeHash・treeStable・establish・baselineRecorded', () => {
+test('run 行に試験した状態を残す: testedCommit・treeHash・treeId・treeStable・root・version・establish・baselineRecorded', () => {
   const dir = repo()
   const out = tmp('tg-out-')
   const env = { TESTGATE_LOG: join(out, 'log.jsonl'), XDG_STATE_HOME: join(out, 'state') }
@@ -134,20 +134,21 @@ test('run 行に試験した状態を残す: testedCommit・treeHash・treeStabl
   // 基準作りの全部流し（成功）→ 基準を記録した run
   run(dir, env, 'node', 'mocktest.mjs')
   const est = rowsOf().at(-1)
-  assert.equal(est.testedCommit, head); assert.match(est.treeHash, /^[0-9a-f]{64}$/)
+  assert.equal(est.testedCommit, head); assert.match(est.treeHash, /^[0-9a-f]{64}$/); assert.match(est.treeId, /^[0-9a-f]{40}$/)
+  assert.equal(resolve(est.root), realpathSync(dir)); // root は git の表記（Windows は / 区切り、state.json の鍵と同じ） assert.match(est.version, /^\d+\.\d+\.\d+/)
   assert.equal(est.treeStable, true); assert.equal(est.establish, true); assert.equal(est.baselineRecorded, true)
-  // 同じ状態でもう一度（TESTGATE_FULL）→ 同じ treeHash、establish ではない
+  // 同じ状態でもう一度（TESTGATE_FULL）→ 同じ treeHash・treeId、establish ではない
   run(dir, { ...env, TESTGATE_FULL: '1' }, 'node', 'mocktest.mjs')
   const again = rowsOf().at(-1)
-  assert.equal(again.treeHash, est.treeHash); assert.equal(again.establish, false); assert.equal(again.baselineRecorded, true)
-  // 未commitの変更 → subset。treeHash が変わり、基準は記録しない
+  assert.equal(again.treeHash, est.treeHash); assert.equal(again.treeId, est.treeId); assert.equal(again.establish, false); assert.equal(again.baselineRecorded, true)
+  // 未commitの変更 → subset。treeHash・treeId が変わり、基準は記録しない
   writeFileSync(join(dir, 'a.txt'), 'changed')
   run(dir, env, 'node', 'mocktest.mjs')
   const sub = rowsOf().at(-1)
-  assert.equal(sub.mode, 'subset'); assert.notEqual(sub.treeHash, est.treeHash)
+  assert.equal(sub.mode, 'subset'); assert.notEqual(sub.treeHash, est.treeHash); assert.notEqual(sub.treeId, est.treeId)
   assert.equal(sub.testedCommit, head); assert.equal(sub.baselineRecorded, false); assert.equal(sub.establish, false)
 })
-test('実行中に作業木が変わった run は treeStable=false。名指しの passthrough は基準を記録しない', () => {
+test('実行中に作業木が変わった run（treeStable=false）は基準を記録せず、treeStable=null（未追跡上限超え）は従来どおり記録する', () => {
   const dir = repo()
   const out = tmp('tg-out-')
   const env = { TESTGATE_LOG: join(out, 'log.jsonl'), XDG_STATE_HOME: join(out, 'state') }
@@ -156,6 +157,21 @@ test('実行中に作業木が変わった run は treeStable=false。名指し�
   spawnSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qam', 'edits'], { cwd: dir })
   run(dir, env, 'node', 'mocktest.mjs')
   assert.equal(last().treeStable, false)
+  assert.equal(last().baselineRecorded, false)
+  assert.equal(existsSync(join(out, 'state.json')), false)
+  // 未追跡2000件超で treeHash・treeStable が null でも、establish の全部流しが永遠に繰り返されないよう基準を記録する
+  const dirNull = repo()
+  const outNull = tmp('tg-out-')
+  const envNull = { TESTGATE_LOG: join(outNull, 'log.jsonl'), XDG_STATE_HOME: join(outNull, 'state') }
+  for (let i = 0; i < 2001; i++) writeFileSync(join(dirNull, `u${i}.md`), '')
+  const rNull = run(dirNull, envNull, 'node', 'mocktest.mjs')
+  assert.equal(rNull.status, 0)
+  const rowNull = readFileSync(join(outNull, 'log.jsonl'), 'utf8').trim().split('\n').map(JSON.parse).filter(r => r.event === 'run').at(-1)
+  assert.equal(rowNull.treeStable, null)
+  assert.equal(rowNull.baselineRecorded, true)
+  assert.equal(existsSync(join(outNull, 'state.json')), true)
+  assert.match(run(dirNull, envNull, 'node', 'mocktest.mjs').stdout, /流さない/)
+  // 名指しの passthrough は基準を記録しない
   const dir2 = repo()
   const out2 = tmp('tg-out-')
   const env2 = { TESTGATE_LOG: join(out2, 'log.jsonl'), XDG_STATE_HOME: join(out2, 'state') }

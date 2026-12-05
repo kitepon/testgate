@@ -92,7 +92,7 @@ async function gatePhase1(harness, raw) {
     const invocationId = randomUUID()
     const rewritten = rewriteCompound(command, part => buildRunCommand({
       words: part.words.map(w => w.value), argv: part.argv, cwd: null,
-      originalShell: part.originalShell, invocationId,
+      originalShell: part.originalShell, invocationId, harness, session,
     }))
     if (!rewritten) return null
     const out = hookOutput(harness, event, rewritten.command)
@@ -110,12 +110,13 @@ async function gatePhase1(harness, raw) {
     const adapters = await loadAdapters()
     const adapter = findAdapter(adapters, r.argv, { cwd: cwd ?? process.cwd(), env: process.env })
     if (!adapter) return null
+    const invocationId = randomUUID()
     // codex の unified exec は workdir を hook に渡さないので --cwd を付けない（run は実行時の cwd = workdir で動く）
-    const ran = buildRunCommand({ words, argv: r.argv, cwd: inheritCwd ? null : cwd, shell })
+    const ran = buildRunCommand({ words, argv: r.argv, cwd: inheritCwd ? null : cwd, shell, invocationId, harness, session })
     if (!ran) return null
     const out = hookOutput(harness, event, ran)
     if (!out) return null
-    await appendLog({ harness, tool, id, session, transcript, cwd: cwd ?? process.cwd(), runner: r.runner, lang: r.lang, compound: false, command, phase: 1, event: 'rewrite', adapter: adapter.id, ran, ...(inheritCwd ? { inheritCwd: true } : {}) })
+    await appendLog({ harness, tool, id, session, transcript, cwd: cwd ?? process.cwd(), runner: r.runner, lang: r.lang, compound: false, command, phase: 1, event: 'rewrite', adapter: adapter.id, invocationId, ran, ...(inheritCwd ? { inheritCwd: true } : {}) })
     return out
   } catch (error) {
     process.stderr.write(`testgate: phase1 rewrite failed: ${error.message}; passing command through\n`)
@@ -164,18 +165,22 @@ function outputText(event) {
 // run 行に残す「試験した状態」。実行前の状態を記録し、実行後と違えば（実行中に作業木が変わった）treeStable=false。不明は null。
 function testedFields(before, after) {
   const known = before.treeHash !== null && after.treeHash !== null
-  return { testedCommit: before.testedCommit, treeHash: before.treeHash, treeStable: known ? before.treeHash === after.treeHash : null }
+  return { testedCommit: before.testedCommit, treeHash: before.treeHash, treeId: before.treeId, treeStable: known ? before.treeHash === after.treeHash : null }
 }
 
 async function runGate(args) {
   let cwd = process.cwd()
   let originalShell
   let invocationId
+  let harness = null
+  let session = null
   let i = 0
   while (i < args.length && args[i] !== '--') {
     if (args[i] === '--cwd') { cwd = resolve(args[i + 1]); i += 2 }  // アダプタは絶対パスの cwd を前提にする（相対だと依存の解決が空振りして none になった）
     else if (args[i] === '--original-shell') { originalShell = args[i + 1]; i += 2 }
     else if (args[i] === '--invocation-id') { invocationId = args[i + 1]; i += 2 }
+    else if (args[i] === '--harness') { harness = args[i + 1] ?? null; i += 2 }
+    else if (args[i] === '--session') { session = args[i + 1] ?? null; i += 2 }
     else i++
   }
   const argv = args.slice(i + 1)
@@ -187,7 +192,7 @@ async function runGate(args) {
     // globも元のシェルに展開させる。対応外のテストを成功扱いして飛ばさない。
     const before = testedState(cwd)
     const res = await execCapture(fallbackArgv(originalShell), { cwd, env: process.env, timeoutMs: 0, forwardOutput: true })
-    await appendLog({ phase: 1, event: 'run', invocationId, cwd, command: originalShell,
+    await appendLog({ phase: 1, event: 'run', invocationId, harness, session, cwd, root: repoRoot(cwd), command: originalShell,
       adapter: null, mode: 'passthrough', reason: '実行場所で対応アダプタが無いので元のコマンドを実行',
       status: res.status, timedOut: res.timedOut, durationMs: res.durationMs,
       ...testedFields(before, testedState(cwd)), establish: false, baselineRecorded: false })
@@ -195,7 +200,7 @@ async function runGate(args) {
   }
   const adapter = d ? adapters.find(a => a.id === d.adapter) : null
   if (!d || d.mode === 'none') {
-    if (d) await appendLog({ phase: 1, event: 'none', invocationId, cwd, command: argv.join(' '), adapter: d.adapter, reason: d.reason, changedCount: d.changedCount })
+    if (d) await appendLog({ phase: 1, event: 'none', invocationId, harness, session, cwd, root: d.root ?? repoRoot(cwd), command: argv.join(' '), adapter: d.adapter, reason: d.reason, changedCount: d.changedCount })
     const message = d ? `testgate: 変更に関わるテストが無いので流さない（${d.reason}）` : 'testgate: テストコマンドではない'
     if (originalShell !== undefined) process.stderr.write(message + '\n')
     else console.log(message)
@@ -211,18 +216,21 @@ async function runGate(args) {
   const parsed = safe(() => adapter?.parseOutput?.(res.output)) ?? {}
   const shown = safe(() => adapter?.stripCounts?.(res.output)) ?? res.output
   const ok = res.status === 0 && !res.timedOut
-  const baselineRecorded = ok && d.mode === 'full' && d.root ? recordFullPass(d.root, process.env) : false
   const after = testedState(cwd)
-  await appendLog({ phase: 1, event: 'run', invocationId, cwd, command: argv.join(' '), ran: d.argv.join(' '), adapter: d.adapter, mode: d.mode, reason: d.reason, base: d.base, changedCount: d.changedCount, status: res.status, timedOut: res.timedOut, durationMs: res.durationMs, passed: parsed.passed, failed: parsed.failed, skipped: parsed.skipped, errors: parsed.errors, ...testedFields(before, after), establish: d.establish === true, baselineRecorded })
+  const tested = testedFields(before, after)
+  // treeStable が null（未追跡2000件/64MB超や git 失敗）の置き場で基準が永遠に作られないのを防ぐため、実行中に変わった false だけ止める。
+  const baselineRecorded = ok && d.mode === 'full' && d.root && tested.treeStable !== false ? recordFullPass(d.root, process.env) : false
+  await appendLog({ phase: 1, event: 'run', invocationId, harness, session, cwd, root: d.root ?? repoRoot(cwd), command: argv.join(' '), ran: d.argv.join(' '), adapter: d.adapter, mode: d.mode, reason: d.reason, base: d.base, changedCount: d.changedCount, status: res.status, timedOut: res.timedOut, durationMs: res.durationMs, passed: parsed.passed, failed: parsed.failed, skipped: parsed.skipped, errors: parsed.errors, ...tested, establish: d.establish === true, baselineRecorded })
   if (originalShell !== undefined) {
     if (res.timedOut) process.stderr.write(`testgate: 全部流しが ${limitMs / 1000} 秒を超えたので止めた。\n`)
+    else if (ok && d.mode === 'subset') process.stderr.write(`testgate: 変更に関わる分だけ流した（${d.reason}）。全部流すには TESTGATE_FULL=1。\n`)
     return res.timedOut ? 124 : res.status
   }
   process.stdout.write(trimForModel(shown, { ok }))
   if (!shown.endsWith('\n')) process.stdout.write('\n')
   if (res.timedOut) process.stdout.write(`testgate: 全部流しが ${limitMs / 1000} 秒を超えたので止めた。速くするか、分けるか、消すこと。\n`)
   else if (d.mode === 'subset') process.stdout.write(`testgate: 変更に関わる分だけ流した（${d.reason}）。全部流すには TESTGATE_FULL=1。\n`)
-  else if (d.establish) process.stdout.write(`testgate: ${d.reason}。${ok ? '通ったので、次からはこの commit との差分だけ流す。' : '失敗があるので基準は作らない。通るまでは、変更に関わるテストが無い時も全部流す。'}\n`)
+  else if (d.establish) process.stdout.write(`testgate: ${d.reason}。${baselineRecorded ? '通ったので、次からはこの commit との差分だけ流す。' : ok ? '通ったが実行中に作業木が変わったため基準は作らない。' : '失敗があるので基準は作らない。通るまでは、変更に関わるテストが無い時も全部流す。'}\n`)
   else if (d.mode === 'passthrough') process.stdout.write(`testgate: 絞れなかったのでそのまま流した（${d.reason}）。\n`)
   return res.timedOut ? 124 : res.status
 }

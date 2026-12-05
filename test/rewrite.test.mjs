@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { buildRunCommand, hookOutput, quotePosix, quotePwsh } from '../lib/rewrite.mjs'
+import { redactCommand } from '../lib/log.mjs'
 
 const base = { node: '/usr/bin/node', entry: '/opt/testgate/current/bin/testgate.mjs', cwd: '/w/repo' }
 
@@ -19,6 +20,19 @@ test('pwsh: 単引用の中の引用は二重にする', () => {
 test('posix: 包んだコマンド', () => {
   const words = ['pytest', '-q', 'tests/']
   assert.equal(buildRunCommand({ ...base, words, argv: words }), '/usr/bin/node /opt/testgate/current/bin/testgate.mjs run --cwd /w/repo -- pytest -q tests/')
+})
+test('posix: invocationId・harness・session があれば run の引数へ渡す', () => {
+  const words = ['pytest']
+  assert.equal(
+    buildRunCommand({ ...base, words, argv: words, invocationId: 'id-1', harness: 'claude', session: 'sess 1' }),
+    "/usr/bin/node /opt/testgate/current/bin/testgate.mjs run --cwd /w/repo --invocation-id id-1 --harness claude --session 'sess 1' -- pytest",
+  )
+})
+test('redactCommand: POSIX と PowerShell の環境変数値をマスクする', () => {
+  assert.equal(redactCommand("API_TOKEN='secret' npm test"), 'API_TOKEN=*** npm test')
+  assert.equal(redactCommand("$env:API_TOKEN='secret'; dotnet test"), '$env:API_TOKEN=***; dotnet test')
+  assert.equal(redactCommand('$ENV:SECRET_KEY = "my secret"; dotnet test'), '$ENV:SECRET_KEY=***; dotnet test')
+  assert.equal(redactCommand('$env:TOKEN=plainval; dotnet test'), '$env:TOKEN=***; dotnet test')
 })
 test('posix: 前置きの環境変数は残り、env は外れる', () => {
   const words = ['env', 'CI=1', 'TOKEN=a b', 'npm', 'test']
