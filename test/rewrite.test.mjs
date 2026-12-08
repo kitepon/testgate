@@ -90,6 +90,8 @@ test('各ハーネスの hook 出力の形', () => {
   assert.deepEqual(u, { continue: true, permission: 'allow', updated_input: { command: 'X' } })
   const g = JSON.parse(hookOutput('grok', { toolInput: { command: 'pytest', foo: 1 } }, 'X'))
   assert.deepEqual(g.hookSpecificOutput.updatedInput, { command: 'X', foo: 1 })
+  const a = JSON.parse(hookOutput('antigravity', { toolCall: { name: 'run_command', args: { CommandLine: 'pytest' } } }, 'X'))
+  assert.deepEqual(a, { decision: 'allow', overwrite: { CommandLine: 'X' } })
   assert.equal(hookOutput('nope', {}, 'X'), null)
 })
 
@@ -106,7 +108,7 @@ test('shellPlan: Windows は Git Bash が見つかる Claude の Bash だけ POS
   assert.equal(shellPlan({ harness: 'claude', tool: 'Bash', ...none }).compound, false)
   assert.deepEqual(shellPlan({ harness: 'claude', tool: 'PowerShell', ...found }), { compound: false, single: 'pwsh', bash: 'C:\\Git\\bin\\bash.exe' })
   assert.deepEqual(shellPlan({ harness: 'codex', tool: 'Bash', ...found }), { compound: false, single: 'pwsh', bash: 'C:\\Git\\bin\\bash.exe' })
-  for (const harness of ['cursor', 'grok']) assert.deepEqual(shellPlan({ harness, tool: 'Bash', ...found }), { compound: false, single: null, bash: 'C:\\Git\\bin\\bash.exe' })
+  for (const harness of ['cursor', 'grok', 'antigravity']) assert.deepEqual(shellPlan({ harness, tool: 'Bash', ...found }), { compound: false, single: null, bash: 'C:\\Git\\bin\\bash.exe' })
 })
 test('gitBashPath: 環境変数を先に、無ければ標準の置き場、どれも無ければ null', () => {
   assert.equal(gitBashPath({ CLAUDE_CODE_GIT_BASH_PATH: 'X:\\b.exe', ProgramFiles: 'C:\\PF' }, p => p === 'X:\\b.exe'), 'X:\\b.exe')

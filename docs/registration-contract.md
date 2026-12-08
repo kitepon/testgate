@@ -13,7 +13,7 @@ The item in that file is exactly point 1's command, so RTK consumes this contrac
 
 ## Contract (v1)
 
-1. Register per harness `H` in `{claude, codex, cursor, grok}` the command `node <R>/current/bin/testgate.mjs hook <H>`. Container `R` = `/srv/bellteam/shared/tools/testgate`; terminal `R` = Drilly's install root.
+1. Register per harness `H` in `{claude, codex, cursor, grok, antigravity}` the command `node <R>/current/bin/testgate.mjs hook <H>`. Container `R` = `/srv/bellteam/shared/tools/testgate`; terminal `R` = Drilly's install root.
 2. The command goes into the ONE PreToolUse item that would otherwise run `rtk hook <H>`. Never register a second item.
 3. Presence: if `<R>/current/bin/testgate.mjs` is readable, register (1); otherwise register `rtk hook <H>`.
 4. A registrant may swap `rtk hook <H>` and (1) in place, as its own item.
