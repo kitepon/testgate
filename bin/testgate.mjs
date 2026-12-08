@@ -3,7 +3,7 @@
 // 段階1（既定、TESTGATE_PHASE=0 で段階0へ戻る）: アダプタが扱えるテストコマンドなら `testgate run -- <元のコマンド>` に包み直して返す。
 // POSIXの単純コマンド列はテスト部分だけを包み、連結子と出力先を残す。
 // それ以外（テストでない、解釈対象外の複合、包めない形）は段階0と同じ道へ中継する。
-import { relayGrok, relayToRtk } from '../lib/rtk-hook.mjs'
+import { relayAntigravity, relayGrok, relayToRtk } from '../lib/rtk-hook.mjs'
 import { readFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { resolve } from 'node:path'
@@ -30,6 +30,7 @@ if (sub === 'hook' && HARNESSES.includes(harness)) {
   if (rewritten) { process.stdout.write(rewritten); process.exit(0) }
   await observe(harness, raw)
   if (harness === 'grok') relayGrok(raw)
+  else if (harness === 'antigravity') relayAntigravity(raw)
   else relayToRtk(harness, raw, rest)
 } else if (sub === 'post' && HARNESSES.includes(harness)) {
   // 実行後の hook: 同じ tool_use_id の事前記録と突き合わせて所要時間と結果を足す（段階0の補助。出力は変えない）
@@ -60,7 +61,7 @@ if (sub === 'hook' && HARNESSES.includes(harness)) {
   process.stderr.write(`testgate: unknown harness "${harness}"; passing command through\n`)
   process.exit(1)
 } else {
-  console.error('usage: testgate hook <claude|codex|cursor|grok> | testgate run [--cwd DIR] -- <command...> | testgate prune [--cwd DIR] [--sample N] | testgate prune --merge-only NAME [--cwd DIR] | testgate inspect <command>')
+  console.error('usage: testgate hook <claude|codex|cursor|grok|antigravity> | testgate run [--cwd DIR] -- <command...> | testgate prune [--cwd DIR] [--sample N] | testgate prune --merge-only NAME [--cwd DIR] | testgate inspect <command>')
   process.exit(2)
 }
 

@@ -71,6 +71,7 @@ test('codex / cursor / grok の形', () => {
     for (const [harness, event] of [
       ['cursor', { command: 'npm test', cwd: dir, workspace_roots: [dir] }],
       ['grok', { toolName: 'run_terminal_command', toolInput: { command: 'npm test', foo: 1 }, cwd: dir }],
+      ['antigravity', { toolCall: { id: 'toolu_ag', name: 'run_command', args: { CommandLine: 'npm test' } }, cwd: dir, conversationId: 'conv_ag' }],
     ]) {
       const r = hook(harness, event, dir)
       const relay = hook(harness, event, dir, { TESTGATE_PHASE: '0' })
@@ -87,6 +88,11 @@ test('codex / cursor / grok の形', () => {
   assert.equal(u.permission, 'allow'); assert.match(u.updated_input.command, / run --cwd /)
   const g = JSON.parse(hook('grok', { toolName: 'run_terminal_command', toolInput: { command: 'npm test', foo: 1 }, cwd: dir }, dir).stdout)
   assert.match(g.hookSpecificOutput.updatedInput.command, / run --cwd /); assert.equal(g.hookSpecificOutput.updatedInput.foo, 1)
+  const a = JSON.parse(hook('antigravity', { toolCall: { id: 'toolu_ag', name: 'run_command', args: { CommandLine: 'npm test' } }, cwd: '', workspacePaths: [dir], conversationId: 'conv_ag', transcriptPath: '/x/ag.jsonl' }, dir).stdout)
+  assert.equal(a.decision, 'allow')
+  assert.match(a.overwrite.CommandLine, / run --cwd .* --invocation-id [0-9a-f-]+ --harness antigravity --session conv_ag -- npm test$/)
+  const agRow = rows(dir).at(-1)
+  assert.equal(agRow.harness, 'antigravity'); assert.equal(agRow.tool, 'run_command'); assert.equal(agRow.id, 'toolu_ag'); assert.equal(agRow.session, 'conv_ag'); assert.equal(agRow.transcript, '/x/ag.jsonl')
 })
 test('codex: workdir が hook に来ない時（unified exec の exec_command）は --cwd を付けず、実行時の cwd（Codex が workdir で起動する）で動く', { skip: windows && 'Windows では codex を中継する' }, () => {
   const dir = repo()

@@ -65,6 +65,25 @@ test('grok: 同梱した従来hookの参照と同じ出力', { skip: !hasRtk && 
   }
 })
 
+test('antigravity: rtk rewrite へ中継して overwrite.CommandLine を返し、テストだけ記録する', { skip: !hasRtk && 'rtk が無い' }, () => {
+  const dir = tmp('tg-ag-')
+  const log = join(dir, 'log.jsonl')
+  const rw = spawnSync('node', [bin, 'hook', 'antigravity'], { input: JSON.stringify({ toolCall: { id: 'toolu_ag1', name: 'run_command', args: { CommandLine: 'git status' } }, cwd: '/tmp', conversationId: 'conv_1', transcriptPath: '/x/t.jsonl' }), encoding: 'utf8', env: { ...process.env, TESTGATE_LOG: log } })
+  assert.equal(rw.status, 0, rw.stderr)
+  const expected = spawnSync('rtk', ['rewrite', 'git status'], { encoding: 'utf8', cwd: '/tmp' }).stdout.trim()
+  assert.deepEqual(JSON.parse(rw.stdout), { decision: 'allow', overwrite: { CommandLine: expected } })
+  assert.equal(existsSync(log), false, 'テスト以外は記録しない')
+
+  const t = spawnSync('node', [bin, 'hook', 'antigravity'], { input: JSON.stringify({ toolCall: { id: 'toolu_ag2', name: 'run_command', args: { CommandLine: 'pytest -q' } }, cwd: '/tmp', conversationId: 'conv_1', transcriptPath: '/x/t.jsonl' }), encoding: 'utf8', env: { ...process.env, TESTGATE_LOG: log } })
+  assert.equal(t.status, 0, t.stderr)
+  const row = JSON.parse(readFileSync(log, 'utf8').trim())
+  assert.equal(row.harness, 'antigravity'); assert.equal(row.tool, 'run_command'); assert.equal(row.runner, 'pytest'); assert.equal(row.id, 'toolu_ag2'); assert.equal(row.session, 'conv_1'); assert.equal(row.transcript, '/x/t.jsonl')
+
+  const other = spawnSync('node', [bin, 'hook', 'antigravity'], { input: JSON.stringify({ toolCall: { id: 'toolu_ag3', name: 'view_file', args: { Path: '/tmp/a' } }, cwd: '/tmp' }), encoding: 'utf8', env: { ...process.env, TESTGATE_LOG: log } })
+  assert.equal(other.status, 0)
+  assert.equal(other.stdout, '')
+})
+
 test('BOM 付きの入力でも判定できる', { skip: !hasRtk && 'rtk が無い' }, () => {
   const log = join(tmp('tg-'), 'l')
   const raw = '﻿' + JSON.stringify({ tool_name: 'Bash', tool_input: { command: 'pytest' }, cwd: '/tmp' })
