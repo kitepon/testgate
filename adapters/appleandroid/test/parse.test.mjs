@@ -1,10 +1,12 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { existsSync } from 'node:fs'
 import { parseOutput, stripCounts } from '../adapter.mjs'
 import { read } from './helpers.mjs'
 
 const out = f => read(`outputs/${f}`)
 const pub = f => read(`outputs/public/${f}`)
+const hasPub = f => existsSync(new URL(`../fixtures/outputs/public/${f}`, import.meta.url))
 const rtk = f => read(`rtk/${f}`)
 
 // ───────── swift test（この席で実際に走らせた出力）─────────
@@ -58,7 +60,7 @@ test('swift test: 83 件・1 失敗・1 skip（古い要約は skip を数えな
   assert.deepEqual(r.failures, ['XcbeautifyLibTests.XcbeautifyLibTests testAggregateTarget'])
 })
 
-test('swift test: XCTest 113 + Swift Testing 351（失敗2・skip1）', () => {
+test('swift test: XCTest 113 + Swift Testing 351（失敗2・skip1）', { skip: !hasPub('swift_test_log_macOS.txt') && 'export-ignore' }, () => {
   const r = parseOutput(pub('swift_test_log_macOS.txt'))
   assert.deepEqual([r.passed, r.failed, r.skipped], [461, 2, 1])
   assert.equal(r.failures.length, 2)
@@ -82,14 +84,14 @@ test('xcodebuild 並列（要約なし。ケース行から数える）', () => 
   assert.deepEqual(r.failures, ['BuildFlagTests.test_failIntentionally()'])
 })
 
-test('xcodebuild 2013 年形式（octest 922 件・1 失敗）', () => {
+test('xcodebuild 2013 年形式（octest 922 件・1 失敗）', { skip: !hasPub('specta_fail_octest.txt') && 'export-ignore' }, () => {
   const r = parseOutput(pub('specta_fail_octest.txt'))
   assert.deepEqual([r.passed, r.failed], [921, 1])
   assert.deepEqual(r.failures, ['RACTupleSpec RACTupleUnpack_should_unpack_multiple_values'])
   assert.equal(r.durationMs, 6743)
 })
 
-test('xcodebuild 成功の抜粋（バンドル要約なし。スイートごとの要約も二重に数えない）', () => {
+test('xcodebuild 成功の抜粋（バンドル要約なし。スイートごとの要約も二重に数えない）', { skip: !hasPub('xcpretty_xcodebuild_excerpt.txt') && 'export-ignore' }, () => {
   const r = parseOutput(pub('xcpretty_xcodebuild_excerpt.txt'))
   assert.deepEqual([r.passed, r.failed, r.skipped], [110, 0, 0])
 })
@@ -268,7 +270,7 @@ test('stripCounts: コンパイル失敗の error 行は残り、「1 error」�
 })
 
 test('stripCounts: 公開ログ（xcodebuild・Swift Testing の記号つき）', () => {
-  for (const f of ['TestLog.txt', 'ParallelTestLog.txt', 'demo_swift_testing_log.txt', 'swift_test_log_macOS.txt', 'specta_fail_octest.txt']) {
+  for (const f of ['TestLog.txt', 'ParallelTestLog.txt', 'demo_swift_testing_log.txt', 'swift_test_log_macOS.txt', 'specta_fail_octest.txt'].filter(hasPub)) {
     const src = pub(f)
     const s = stripCounts(src)
     assert.doesNotMatch(s, /^\s*Executed \d+ tests?, with/m, f)
