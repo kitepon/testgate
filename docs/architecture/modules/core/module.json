@@ -57,6 +57,7 @@
     "README.md",
     "package.json",
     "LICENSE",
-    ".gitignore"
+    ".gitignore",
+    ".gitattributes"
   ]
 }

@@ -2,7 +2,9 @@
 
 改版履歴: v0.3 — ジエンの Rust・Go アダプタ（v0.3.17 で取り込み）の問いに答えて 4 点: prune() に runner を渡す、本体の関数名推定が Go・Rust・Python の宣言行も読む、変異 1 件の上限は下見の時間から短くしてよい、変異の種類（粗さ）は notes に書く。v0.2 — マナの Python アダプタ（v0.3.14 で取り込み）の問いに答えて 5 点を足した: 収集・import の失敗は CompileError、試験本文で明示的に失敗させる物も「狙い」、任意欄 functionName、同じ位置の置換先の上限、--jobs の既定。
 
-関所本体（マクスウェル所有）と、JavaScript 以外の言語の刈り込み（`testgate prune`）アダプタ（マナ: Python、ジエン: Rust・Go、エクシア: .NET）の境目。
+> **状態**: 段階2（`testgate prune`）はオーナー裁定により停止中。再開はオーナーの明示指示がある場合のみ。
+
+関所本体（シラツル所有）と、JavaScript 以外の言語の刈り込み（`testgate prune`）アダプタ（マナ: Python、ジエン: Rust・Go・.NET）の境目。
 段階1の `adapter.mjs`（docs/adapter-contract.md）とは別のファイル `prune.mjs` で、同じ `adapters/<dir>/` に置く。
 本体は「候補の集計・合算・記録・担当への文面」を持ち、アダプタは「変異を作って試験を流し、結果を 2 つのファイルに書く」だけを持つ。
 候補の決め方（冗長・検出0・前提のみ・広域のみ、狙い／前提の分類、合算）は本体の `lib/prune/candidates.mjs` で、アダプタは触らない。
@@ -10,7 +12,7 @@
 ## 形
 
 - `adapters/<dir>/prune.mjs`（dir は dotnet / pytest / rustgo）。Node.js の ESM、**npm の依存なし**。言語側の変異道具（下）は子プロセスで呼ぶ。
-- 開発中の置き場は各担当の自分のプロジェクト `work/testgate-adapter-<lang>/`（`prune.mjs`、`test/*.test.mjs`、`fixtures/`、README の追記）。本体への取り込みは段階1と同じく、マクスウェルが commit を `git am` で統合する（著者は保つ）。
+- 開発中の置き場は各担当の自分のプロジェクト `work/testgate-adapter-<lang>/`（`prune.mjs`、`test/*.test.mjs`、`fixtures/`、README の追記）。本体への取り込みは段階1と同じく、シラツルが PR で受入・統合する。
 - 試験は `node --test adapters/<dir>/test/*.test.mjs` で通る。言語の道具が無い環境では、その試験だけ skip（本体の prune.test の `toolsReady` と同じ形）にし、道具無しで通る部分（結果ファイルの変換、kind の判定、標本の抽出）は skip しない。
 - 本体の呼び方: `testgate prune --runner dotnet|pytest|cargo|go [--cwd DIR] [--sample N] [--seed S] [--mutate GLOB]... [--tests GLOB]... [--exclude GLOB]... [--jobs N] [--timeout-sec N] [--test-timeout-sec N] [--keep-sandbox]`。`--runner` 無しで `package.json` が無い時は、各アダプタの `detect(cwd)` が true の物を使う。
 
@@ -141,7 +143,7 @@ cwd・走者・使った道具と版・試験の一覧の取り方・除外・�
 ## 受入（本体へ取り込む条件）
 
 1. `node --test adapters/<dir>/test/*.test.mjs` が通る。fixtures に小さな実物のプロジェクト（製品 1〜2 ファイル・試験 3 本以上。「狙い」と「前提」の両方の失敗が出る物）を入れ、道具がある環境では実物を 1 回流して `mutation.json`・`failures.jsonl` の中身（killedBy が試験ごと、kind が両方出る）を断言する。
-2. 記録に出た実リポジトリで 1 回流し、`candidates.txt` が出る: .NET は fox の OpenLogicool（エクシア。記録の 56 回の大半）、Go は fox の OL-RemoteWindow（ジエン。`go test` 1 回。担当はヘンゼル）。Python・Rust は関所の記録にリポジトリが無いので fixtures で足りる。流した時間・変異数・Killed/Timeout/生存・試験数・候補の内訳を README に書く。
+2. 記録に出た実リポジトリで 1 回流し、`candidates.txt` が出る: .NET は fox の OpenLogicool（ジエン。Windows実機調整はエクシア。記録の 56 回の大半）、Go は fox の OL-RemoteWindow（ジエン。`go test` 1 回。担当はヘンゼル）。Python・Rust は関所の記録にリポジトリが無いので fixtures で足りる。流した時間・変異数・Killed/Timeout/生存・試験数・候補の内訳を README に書く。
 3. 一時物を残さない（`/tmp` の自分の物は終了時に消す。本体の試験と同じく前後の件数を見る）。
 4. 本体の `npm test`（521 本）が落ちない。
 

@@ -1,0 +1,5 @@
+# Exclude oversized raw test fixtures and binary wrapper jar from git-archive release tarballs
+adapters/appleandroid/fixtures/outputs/public/specta_fail_octest.txt export-ignore
+adapters/appleandroid/fixtures/outputs/public/swift_test_log_macOS.txt export-ignore
+adapters/appleandroid/fixtures/outputs/public/xcpretty_xcodebuild_excerpt.txt export-ignore
+adapters/appleandroid/fixtures/gradle-multi/gradle/wrapper/gradle-wrapper.jar export-ignore
