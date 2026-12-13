@@ -86,7 +86,7 @@ Jest と Vitest は、関わるテストが一つも無くても `subset` を返
 - 相対パスと絶対パス。拡張子の省略、ディレクトリの `index`、`package.json` の `main`、TypeScript の `./x.js` → `x.ts`
 - `package.json` の `imports`（`#内部名`）
 - `new URL('相対パス', import.meta.url)`。ディレクトリを指していれば、その下のどのファイルの変更にも当たる
-- `join(__dirname, 'a', 'b')`、`resolve(import.meta.dirname, '../a')` のように、全部が文字列の物
+- `join(__dirname, 'a', 'b')`、`resolve(import.meta.dirname, '../a')` 、`join(dirname(fileURLToPath(import.meta.url)), '..', 'a')`（`path.dirname` も同じ）のように、全部が文字列の物
 - パスの形をした文字列（`'scripts/build.mjs'` など）で、自分の場所・パッケージのルート・リポジトリのルートのどれかから見て実在のファイルを指す物
 - 消えたファイル。消える前の経路を参照していたテストを選ぶ
 

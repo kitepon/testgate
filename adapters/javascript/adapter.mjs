@@ -766,7 +766,7 @@ const CALL = /(?<![.\w$])(?:import\.meta\.resolve|require\.resolve|import|requir
 // 文字列でない引数の import() / require()。何を読むか分からない。
 const OPAQUE_CALL = /(?<![.\w$])(import|require)\s*\(\s*([^'"`\s)][^)]*|`[^`]*\$\{[^)]*)\)(?!\s*\{)/
 const URL_REF = /new\s+URL\(\s*(['"`])([^'"`\n]+)\1\s*,\s*import\.meta\.url/g
-const DIRNAME_REF = /(?:__dirname|import\.meta\.dirname)\s*,\s*((?:(['"`])[^'"`\n]*\2\s*,?\s*)+)\)/g
+const DIRNAME_REF = /(?:__dirname|import\.meta\.dirname|(?<![\w$])(?:[\w$]+\.)?dirname\s*\(\s*fileURLToPath\s*\(\s*import\.meta\.url\s*\)\s*\))\s*,\s*((?:(['"`])[^'"`\n]*\2\s*,?\s*)+)\)/g
 // パスの形をした文字列（区切りを一つ以上含む）。join(root, 'src/app.mjs') のような参照を拾う。
 const PATH_LITERAL = /(['"`])((?:\.{1,2}\/)?[\w@.+-]+(?:\/[\w@.+-]+)+)\1/g
 
