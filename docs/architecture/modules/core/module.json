@@ -7,6 +7,7 @@
   "provides": [
     "registration entry v1: node <R>/current/bin/testgate.mjs hook <H>",
     "run: node <R>/current/bin/testgate.mjs run [--cwd DIR] [--base REF] [--original-shell CMD] [--invocation-id ID] [--harness H] [--session S] -- <cmd>",
+    "verify-tree: node <R>/current/bin/testgate.mjs verify-tree [--cwd DIR] [--tree OID] (fast JSON check of HEAD^{tree} against log.jsonl for PreToolUse PR gates)",
     "raw log.jsonl rows (appendLog; no schemaVersion marker; version on all rows, invocationId on rewrites, harness/session/root on run/none, treeId on run [content tree id; equals commit^{tree}; null when unknown])",
     "adapter loader: lib/adapters.mjs (host of adapter contract v0.6)",
     "test-only helpers: test/tmp.mjs, lib/prune/candidates.mjs, lib/prune/index.mjs, lib/prune/tmp-root.mjs"
