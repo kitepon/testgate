@@ -86,3 +86,32 @@ jobs:
           # Actions ログ上で mode（subset / none / full / passthrough）と reason を即判別する
           tail -n 1 "${XDG_STATE_HOME:-$HOME/.local/state}/testgate/log.jsonl" || true
 ```
+
+## ローカル `npm test` の標準契約（既定＝差分実行、`TESTGATE_FULL=1` 時のみ全件）
+
+CI だけでなく、ローカルで AI 実装者・開発者が `npm test` を叩くたびに無条件フルスイートが走って時間を溶かすのを防ぐため、各リポの `package.json` `"test"` も次を標準契約とする：
+
+1. **既定（`TESTGATE_FULL` 未指定）**：`origin/main` 比較の `testgate run --base origin/main -- <単一テストランナー>` で差分関係テストのみ数十秒で完了させる（`none` / `subset`）。
+2. **`TESTGATE_FULL=1` 指定時（出荷・リリース前・明示的な全件確認）**：単一テストランナーをそのまま全件実行する。
+3. **単独動作互換（第三者環境）**：`testgate` が入っていない外部環境では単一テストランナーへそのままフォールバックし、リポジトリ単体での `npm test` を壊さない。
+4. **`&&` 複合禁止**：`build` / `lint` は別スクリプト（`npm run build`, `npm run lint`）へ分離し、`test` の中へ混ぜない。
+
+### 最小ラッパー例（`scripts/test.mjs`、`package.json` は `"test": "node scripts/test.mjs"`）
+
+```js
+import { existsSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+
+const RUNNER = [process.execPath, '--test', 'test/']
+const TESTGATE = process.env.TESTGATE_BIN || '/srv/bellteam/shared/tools/testgate/current/bin/testgate.mjs'
+const BASE = process.env.TESTGATE_BASE || 'origin/main'
+
+const useGate = process.env.TESTGATE_FULL !== '1' && existsSync(TESTGATE)
+const cmd = useGate
+  ? [process.execPath, TESTGATE, 'run', '--base', BASE, '--', ...RUNNER]
+  : RUNNER
+
+const r = spawnSync(cmd[0], cmd.slice(1), { stdio: 'inherit' })
+process.exit(r.status ?? 1)
+```
+
