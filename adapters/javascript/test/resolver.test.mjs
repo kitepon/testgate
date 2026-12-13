@@ -72,6 +72,19 @@ test('ディレクトリを指す new URL は、その下のどのファイル�
   assert.equal((await run(cwd, ALL, ['other/readme.txt'])).mode, 'none')
 })
 
+test('dirname(fileURLToPath(import.meta.url)) から組んだパスも辺にする', async t => {
+  const cwd = makeRepo(t, {
+    'package.json': pkg,
+    'integrations/ratchet/bin/tool.mjs': 'export default 1\n',
+    'data/table.csv': 'a,b\n',
+    'test/dir.test.mjs': "import { dirname, join } from 'node:path'\nimport { fileURLToPath } from 'node:url'\nconst dir = join(dirname(fileURLToPath(import.meta.url)), '..', 'integrations', 'ratchet')\n",
+    'test/file.test.mjs': "import path from 'node:path'\nimport { fileURLToPath } from 'node:url'\nconst file = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'data', 'table.csv')\n",
+    'test/alone.test.mjs': '\n',
+  })
+  assert.deepEqual(chosen(await run(cwd, ALL, ['integrations/ratchet/bin/tool.mjs'])), ['test/dir.test.mjs'])
+  assert.deepEqual(chosen(await run(cwd, ALL, ['data/table.csv'])), ['test/file.test.mjs'])
+})
+
 test('パスの形をした文字列が実在のファイルを指していれば辺にする', async t => {
   const cwd = makeRepo(t, {
     'package.json': pkg,
