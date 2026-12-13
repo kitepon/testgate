@@ -48,7 +48,7 @@ jobs:
         run: |
           node bin/testgate.mjs run \
             --base "origin/${{ github.base_ref }}" \
-            -- node --test test/
+            -- npm test
           tail -n 1 "${XDG_STATE_HOME:-$HOME/.local/state}/testgate/log.jsonl" || true
 
       - name: Run full tests (main push)
