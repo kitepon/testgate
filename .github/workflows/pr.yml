@@ -1,17 +1,56 @@
 name: pr
+
 on:
   pull_request:
   push:
     branches: [main]
+
 permissions:
   contents: read
+
 jobs:
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check if code changed
+        id: diff
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" != "pull_request" ]; then
+            echo "code=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          CHANGED=$(git diff --name-only "origin/${{ github.base_ref }}...HEAD")
+          if [ -z "$CHANGED" ]; then
+            echo "code=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if echo "$CHANGED" | grep -qvE '\.(md|txt|png|jpe?g|gif|svg|webp)$|^LICENSE$'; then
+            echo "code=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "code=false" >> "$GITHUB_OUTPUT"
+            echo "Docs/assets-only change; skipping setup and tests."
+          fi
+
       - uses: actions/setup-node@v4
+        if: steps.diff.outputs.code == 'true'
         with:
           node-version: 22
-      - run: npm test
+
+      - name: Run affected tests via testgate (PR)
+        if: steps.diff.outputs.code == 'true' && github.event_name == 'pull_request'
+        shell: bash
+        run: |
+          node bin/testgate.mjs run \
+            --base "origin/${{ github.base_ref }}" \
+            -- npm test
+          tail -n 1 "${XDG_STATE_HOME:-$HOME/.local/state}/testgate/log.jsonl" || true
+
+      - name: Run full tests (main push)
+        if: steps.diff.outputs.code == 'true' && github.event_name != 'pull_request'
+        run: npm test

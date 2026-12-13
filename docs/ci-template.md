@@ -6,8 +6,11 @@
 1. **`on.pull_request.paths` でワークフロー自体を未起動にしない**（GitHub ブランチ保護の Required Status Checks と競合してデッドロックするため）。毎回ジョブを起動し、先頭ステップで変更ファイルを見て非コード変更のみなら `npm ci` すら飛ばして緑（exit 0）で終える。
 2. **全ジョブに `timeout-minutes` を必ず設定する**（ハング放置防止）。
 3. **ビルド／Lint と単体テストをステップ分離し、`testgate run --base ...` には単一テストランナーを直接渡す**。`package.json` の `"test"` が `&&` 複合コマンド（例：`npm run build && node --test`）のまま `npm test` を渡すと `unnarrowable-entry` で `passthrough`（毎回フル実行）に落ちるため禁止。
-4. **フルテスト（`TESTGATE_FULL=1`）は出荷・リリース前のみ**。日常の PR では `--base origin/${{ github.base_ref }}` による `none` / `subset` 実行を使う。
-5. **`actions/checkout` は `fetch-depth: 0`（または base ブランチの merge-base が取れる深さ）にする**。`--base` の ref が解決できない浅いクローンでは安全側として `passthrough`（元のテストコマンドをそのまま実行）へ落ちる。
+4. **`node --test` はディレクトリ指定（`node --test test/`）を基本とする**。
+   - ディレクトリ指定なら bash の事前展開が起きず、Node 20〜24 のいずれでも `subset` / `none` / `full`（`testgate` がシェルを介さず `spawn` するフォールバック）が一貫して動く。
+   - やむを得ず glob（`'test/*.test.mjs'` 等）を渡す場合は、①必ずシングルクォートする（未クォートだと bash が展開して「ファイルの名指し」扱いになり `passthrough` 落ちする）、②**Node 22 以上を必須**とする（Node 20.19 未満では `full`/`passthrough` 時にリテラル glob を展開できずファイル未検出で落ちる）。
+5. **フルテスト（`TESTGATE_FULL=1`）は出荷・リリース前のみ**。日常の PR では `--base origin/${{ github.base_ref }}` による `none` / `subset` 実行を使う。
+6. **`actions/checkout` は `fetch-depth: 0`（または base ブランチの merge-base が取れる深さ）にする**。`--base` の ref が解決できない浅いクローンでは安全側として `passthrough` へ落ちる。
 
 ## 標準テンプレート（Node.js / JavaScript の例）
 
@@ -65,14 +68,21 @@ jobs:
 
       - name: Run affected tests via testgate
         if: steps.diff.outputs.code == 'true'
+        shell: bash
         run: |
-          # ワークツリー外（runner.temp）へ clone する（リポ内に _testgate 等を置くと
+          # ワークツリー外（runner.temp）へ取得する（リポ内に _testgate 等を置くと
           # changedFiles() が未追跡ファイルとして拾い汚染するため禁止）
+          # 40桁 SHA 固定ゲートがあるリポでは下の SHA 固定スニペットを使う:
+          #   rm -rf "${{ runner.temp }}/testgate"
+          #   git init -q "${{ runner.temp }}/testgate"
+          #   git -C "${{ runner.temp }}/testgate" fetch -q --depth 1 https://github.com/kitepon/testgate.git a847b74301bb1324c9c64739795113c3f3637a1d
+          #   git -C "${{ runner.temp }}/testgate" checkout -q FETCH_HEAD
           git clone --depth 1 --branch v0.3.37 https://github.com/kitepon/testgate.git "${{ runner.temp }}/testgate"
           # 単一ランナーを直接渡す（&& 複合の npm test は渡さない）。
-          # glob 引数（'test/*.test.mjs' 等）は必ずクォートする（未クォートだと bash が展開し、
-          # node --test アダプタが「ファイルの名指し」と判定して passthrough 落ちするため）。
+          # node --test はディレクトリ指定（test/）が Node 20〜24 で最も安全。
           node "${{ runner.temp }}/testgate/bin/testgate.mjs" run \
             --base "origin/${{ github.base_ref }}" \
-            -- node --test 'test/*.test.mjs'
+            -- node --test test/
+          # Actions ログ上で mode（subset / none / full / passthrough）と reason を即判別する
+          tail -n 1 "${XDG_STATE_HOME:-$HOME/.local/state}/testgate/log.jsonl" || true
 ```
