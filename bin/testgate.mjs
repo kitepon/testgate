@@ -19,6 +19,7 @@ import { buildRunCommand, hookOutput } from '../lib/rewrite.mjs'
 import { rewriteCompound } from '../lib/compound.mjs'
 import { analyze } from '../lib/analyze.mjs'
 import { fallbackArgv, shellPlan } from '../lib/shell.mjs'
+import { verifyTreeEvidence } from '../lib/pr-evidence.mjs'
 
 const [, , sub, harness, ...rest] = process.argv
 const tail = process.argv.slice(3)
@@ -47,6 +48,17 @@ if (sub === 'hook' && HARNESSES.includes(harness)) {
   const o = parsePruneArgs(tail)
   if (o.error) { console.error(`${o.error}\n${PRUNE_USAGE}`); process.exit(2) }
   process.exit(o.mergeOnly ? runMergeOnly({ name: o.mergeOnly, cwd: o.cwd }) : await runPrune(o))
+} else if (sub === 'verify-tree') {
+  // PreToolUse PR作成ゲート用: testgate verify-tree [--cwd DIR] [--tree OID]
+  let cwd = process.cwd()
+  let treeId = null
+  for (let i = 0; i < tail.length; i++) {
+    if (tail[i] === '--cwd') cwd = resolve(tail[++i])
+    else if (tail[i] === '--tree') treeId = tail[++i]
+  }
+  const result = verifyTreeEvidence({ cwd, treeId, env: process.env })
+  console.log(JSON.stringify(result))
+  process.exit(result.ok ? 0 : 1)
 } else if (sub === 'decide') {
   // 開発用: testgate decide [--base REF] "<command>" → アダプタの判断を表示（実行しない）
   let baseRef
@@ -209,7 +221,10 @@ async function runGate(args) {
   }
   const adapter = d ? adapters.find(a => a.id === d.adapter) : null
   if (!d || d.mode === 'none') {
-    if (d) await appendLog({ phase: 1, event: 'none', invocationId, harness, session, cwd, root: d.root ?? repoRoot(cwd), command: argv.join(' '), adapter: d.adapter, reason: d.reason, changedCount: d.changedCount })
+    if (d) {
+      const before = testedState(cwd)
+      await appendLog({ phase: 1, event: 'none', invocationId, harness, session, cwd, root: d.root ?? repoRoot(cwd), command: argv.join(' '), adapter: d.adapter, reason: d.reason, changedCount: d.changedCount, ...testedFields(before, before) })
+    }
     const message = d ? `testgate: 変更に関わるテストが無いので流さない（${d.reason}）` : 'testgate: テストコマンドではない'
     if (originalShell !== undefined) process.stderr.write(message + '\n')
     else console.log(message)

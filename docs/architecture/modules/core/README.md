@@ -7,6 +7,7 @@
 - CI diff-linked template (`--base` / `TESTGATE_BASE`): [../../../ci-template.md](../../../ci-template.md)
 
 ## Scope & Ports
-- Entry points: `bin/testgate.mjs` (`hook`, `run`, `decide`, `inspect`, `post`, stopped `prune`).
+- Entry points: `bin/testgate.mjs` (`hook`, `run`, `verify-tree`, `decide`, `inspect`, `post`, stopped `prune`).
 - Selection gate: `lib/gate.mjs` (`decide`) resolves external `--base` / `TESTGATE_BASE` via `resolveBaseRef` (merge-base) or falls back to `lastFullPass` in `state.json`.
-- Logging & state: `lib/log.mjs`, `lib/git.mjs` (raw `log.jsonl` + internal `state.json`).
+- PR evidence verification: `lib/pr-evidence.mjs` (`verifyTreeEvidence`, `isValidPrEvidenceRow`) validates `HEAD^{tree}` against `log.jsonl` (accepting `event: "none"` and passing `subset`/`full`/standard-entry `passthrough`, rejecting `treeStable: false` and explicit single-file `passthrough`).
+- Logging & state: `lib/log.mjs`, `lib/git.mjs` (raw `log.jsonl` including `testedCommit`/`treeHash`/`treeId`/`treeStable` on both `run` and `none` rows + internal `state.json`).
