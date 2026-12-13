@@ -69,8 +69,10 @@ jobs:
           # ワークツリー外（runner.temp）へ clone する（リポ内に _testgate 等を置くと
           # changedFiles() が未追跡ファイルとして拾い汚染するため禁止）
           git clone --depth 1 --branch v0.3.37 https://github.com/kitepon/testgate.git "${{ runner.temp }}/testgate"
-          # 単一ランナーを直接渡す（&& 複合の npm test は渡さない）
+          # 単一ランナーを直接渡す（&& 複合の npm test は渡さない）。
+          # glob 引数（'test/*.test.mjs' 等）は必ずクォートする（未クォートだと bash が展開し、
+          # node --test アダプタが「ファイルの名指し」と判定して passthrough 落ちするため）。
           node "${{ runner.temp }}/testgate/bin/testgate.mjs" run \
             --base "origin/${{ github.base_ref }}" \
-            -- node --test test/*.test.mjs
+            -- node --test 'test/*.test.mjs'
 ```
