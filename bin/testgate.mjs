@@ -20,6 +20,7 @@ import { rewriteCompound } from '../lib/compound.mjs'
 import { analyze } from '../lib/analyze.mjs'
 import { fallbackArgv, shellPlan } from '../lib/shell.mjs'
 import { verifyTreeEvidence } from '../lib/pr-evidence.mjs'
+import { execTimeout } from '../lib/exec-timeout.mjs'
 
 const [, , sub, harness, ...rest] = process.argv
 const tail = process.argv.slice(3)
@@ -48,6 +49,16 @@ if (sub === 'hook' && HARNESSES.includes(harness)) {
   const o = parsePruneArgs(tail)
   if (o.error) { console.error(`${o.error}\n${PRUNE_USAGE}`); process.exit(2) }
   process.exit(o.mergeOnly ? runMergeOnly({ name: o.mergeOnly, cwd: o.cwd }) : await runPrune(o))
+} else if (sub === 'exec-timeout') {
+  // Antigravity 自律 Bot 席向けのプロセス木単位タイムアウト実行: testgate exec-timeout <sec> (-- <cmd> | --b64 <base64>)
+  const b64Idx = tail.indexOf('--b64')
+  const sep = tail.indexOf('--')
+  const sec = tail[0]
+  const cmd = b64Idx >= 0 && tail[b64Idx + 1]
+    ? Buffer.from(tail[b64Idx + 1], 'base64').toString('utf8')
+    : (sep >= 0 ? tail.slice(sep + 1).join(' ') : tail.slice(1).join(' '))
+  if (!cmd) { console.error('usage: testgate exec-timeout <sec> -- <command>'); process.exit(2) }
+  process.exitCode = await execTimeout(sec, cmd)
 } else if (sub === 'verify-tree') {
   // PreToolUse PR作成ゲート用: testgate verify-tree [--cwd DIR] [--tree OID]
   let cwd = process.cwd()
