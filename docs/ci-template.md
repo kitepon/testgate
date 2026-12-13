@@ -39,8 +39,9 @@ jobs:
             echo "code=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          # 文書・画像・ライセンスのみの変更なら npm ci もテストも飛ばして即緑
-          if echo "$CHANGED" | grep -qvE '\.(md|txt|png|jpe?g|gif|svg|webp)$|^LICENSE$|^docs/'; then
+          # 純粋な文書・画像・ライセンスのみの変更なら npm ci もテストも飛ばして即緑
+          # （^docs/ 一括除外は docs/architecture/modules/*/module.json 等の契約破壊を見逃すため禁止）
+          if echo "$CHANGED" | grep -qvE '\.(md|txt|png|jpe?g|gif|svg|webp)$|^LICENSE$'; then
             echo "code=true" >> "$GITHUB_OUTPUT"
           else
             echo "code=false" >> "$GITHUB_OUTPUT"
@@ -65,10 +66,11 @@ jobs:
       - name: Run affected tests via testgate
         if: steps.diff.outputs.code == 'true'
         run: |
+          # ワークツリー外（runner.temp）へ clone する（リポ内に _testgate 等を置くと
+          # changedFiles() が未追跡ファイルとして拾い汚染するため禁止）
+          git clone --depth 1 --branch v0.3.37 https://github.com/kitepon/testgate.git "${{ runner.temp }}/testgate"
           # 単一ランナーを直接渡す（&& 複合の npm test は渡さない）
-          node /srv/bellteam/shared/tools/testgate/current/bin/testgate.mjs run \
+          node "${{ runner.temp }}/testgate/bin/testgate.mjs" run \
             --base "origin/${{ github.base_ref }}" \
             -- node --test test/*.test.mjs
 ```
-
-> GitHub-hosted ランナー（`ubuntu-latest` 等）で `/srv/bellteam/shared/tools/testgate/current` が存在しない場合は、`actions/checkout` で `kitepon/testgate`（固定タグ例 `v0.3.37`）を `_testgate` へチェックアウトし、`node _testgate/bin/testgate.mjs run --base "origin/${{ github.base_ref }}" -- <single-runner>` を実行する。
