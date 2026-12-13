@@ -195,3 +195,41 @@ test('--cwd が相対パスでも、実アダプタが変更に関わるテス�
   writeFileSync(join(dir, 'test', 'a.test.mjs'), `import {test} from 'node:test'; test('a', () => {})\n// edited\n`)
   assert.match(go().stdout, /変更に関わる分だけ流した/)
 })
+test('CI 用 --base / TESTGATE_BASE: state.json 無しでも establish に落とさず merge-base 差分で none / subset を返す', () => {
+  const dir = repo()
+  const out = tmp('tg-ci-base-')
+  const g = (...a) => spawnSync('git', a, { cwd: dir, encoding: 'utf8' })
+  const baseBranch = g('rev-parse', '--abbrev-ref', 'HEAD').stdout.trim()
+  // PR ブランチを作成し、文書のみ変更して commit
+  g('checkout', '-q', '-b', 'pr-docs')
+  writeFileSync(join(dir, 'README.md'), 'docs only\n')
+  g('add', 'README.md'); g('-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', 'docs only')
+  // base ブランチ側が進んでも merge-base で PR 差分だけを見る
+  g('checkout', '-q', baseBranch)
+  writeFileSync(join(dir, 'b.txt'), 'main moved\n')
+  g('add', 'b.txt'); g('-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', 'main move')
+  g('checkout', '-q', 'pr-docs')
+
+  const env = { ...process.env, TESTGATE_ADAPTERS: adapters, TESTGATE_LOG: join(out, 'log.jsonl'), XDG_STATE_HOME: join(out, 'state') }
+  // 1) 文書のみ変更 + --base <baseBranch> → establish に落ちず none（exit 0）
+  const rNone = spawnSync('node', [bin, 'run', '--cwd', dir, '--base', baseBranch, '--', 'node', 'mocktest.mjs'], { encoding: 'utf8', env })
+  assert.equal(rNone.status, 0)
+  assert.match(rNone.stdout, /流さない/)
+  assert.equal(existsSync(join(out, 'state.json')), false)
+
+  // 2) a.txt を変更して commit + TESTGATE_BASE → subset で a のみ実行（main 側の b.txt 変更は拾わない）
+  writeFileSync(join(dir, 'a.txt'), 'pr code\n')
+  g('add', 'a.txt'); g('-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', 'code change')
+  const rSub = spawnSync('node', [bin, 'run', '--cwd', dir, '--', 'node', 'mocktest.mjs'], { encoding: 'utf8', env: { ...env, TESTGATE_BASE: baseBranch } })
+  assert.equal(rSub.status, 0)
+  assert.match(rSub.stdout, /running a/)
+  assert.match(rSub.stdout, /変更に関わる分だけ流した/)
+
+  // 3) 解決できない --base は安全側として passthrough（元のテストを実行）
+  const rBad = spawnSync('node', [bin, 'run', '--cwd', dir, '--base', 'refs/heads/nonexistent-base', '--', 'node', 'mocktest.mjs'], { encoding: 'utf8', env })
+  assert.equal(rBad.status, 0)
+  assert.match(rBad.stdout, /running all/)
+  const last = readFileSync(join(out, 'log.jsonl'), 'utf8').trim().split('\n').map(JSON.parse).at(-1)
+  assert.equal(last.mode, 'passthrough')
+  assert.match(last.reason, /解決できない/)
+})

@@ -48,10 +48,16 @@ if (sub === 'hook' && HARNESSES.includes(harness)) {
   if (o.error) { console.error(`${o.error}\n${PRUNE_USAGE}`); process.exit(2) }
   process.exit(o.mergeOnly ? runMergeOnly({ name: o.mergeOnly, cwd: o.cwd }) : await runPrune(o))
 } else if (sub === 'decide') {
-  // 開発用: testgate decide "<command>" → アダプタの判断を表示（実行しない）
-  const r = analyze(tail.join(' '))
+  // 開発用: testgate decide [--base REF] "<command>" → アダプタの判断を表示（実行しない）
+  let baseRef
+  const cmdParts = []
+  for (let i = 0; i < tail.length; i++) {
+    if (tail[i] === '--base') { baseRef = tail[++i] }
+    else cmdParts.push(tail[i])
+  }
+  const r = analyze(cmdParts.join(' '))
   const adapters = await loadAdapters()
-  console.log(JSON.stringify(r?.runner ? await decide({ argv: r.argv, cwd: process.cwd(), env: process.env, adapters, compound: r.compound }) : null, null, 2))
+  console.log(JSON.stringify(r?.runner ? await decide({ argv: r.argv, cwd: process.cwd(), env: process.env, adapters, compound: r.compound, baseRef }) : null, null, 2))
 } else if (sub === 'inspect') {
   // 開発用: testgate inspect "<command>" → 判定結果を表示
   const r = analyze(tail.join(' '))
@@ -61,7 +67,7 @@ if (sub === 'hook' && HARNESSES.includes(harness)) {
   process.stderr.write(`testgate: unknown harness "${harness}"; passing command through\n`)
   process.exit(1)
 } else {
-  console.error('usage: testgate hook <claude|codex|cursor|grok|antigravity> | testgate run [--cwd DIR] -- <command...> | testgate prune [--cwd DIR] [--sample N] | testgate prune --merge-only NAME [--cwd DIR] | testgate inspect <command>')
+  console.error('usage: testgate hook <claude|codex|cursor|grok|antigravity> | testgate run [--cwd DIR] [--base REF] -- <command...> | testgate prune [--cwd DIR] [--sample N] | testgate prune --merge-only NAME [--cwd DIR] | testgate inspect <command>')
   process.exit(2)
 }
 
@@ -171,6 +177,7 @@ function testedFields(before, after) {
 
 async function runGate(args) {
   let cwd = process.cwd()
+  let baseRef
   let originalShell
   let invocationId
   let harness = null
@@ -178,6 +185,7 @@ async function runGate(args) {
   let i = 0
   while (i < args.length && args[i] !== '--') {
     if (args[i] === '--cwd') { cwd = resolve(args[i + 1]); i += 2 }  // アダプタは絶対パスの cwd を前提にする（相対だと依存の解決が空振りして none になった）
+    else if (args[i] === '--base') { baseRef = args[i + 1]; i += 2 }
     else if (args[i] === '--original-shell') { originalShell = args[i + 1]; i += 2 }
     else if (args[i] === '--invocation-id') { invocationId = args[i + 1]; i += 2 }
     else if (args[i] === '--harness') { harness = args[i + 1] ?? null; i += 2 }
@@ -185,9 +193,9 @@ async function runGate(args) {
     else i++
   }
   const argv = args.slice(i + 1)
-  if (!argv.length) { console.error('usage: testgate run [--cwd DIR] -- <command...>'); return 2 }
+  if (!argv.length) { console.error('usage: testgate run [--cwd DIR] [--base REF] -- <command...>'); return 2 }
   const adapters = await loadAdapters()
-  const d = await decide({ argv, cwd, env: process.env, adapters, compound: false, selectTimeoutMs: Number(process.env.TESTGATE_SELECT_TIMEOUT_MS || 30000) })
+  const d = await decide({ argv, cwd, env: process.env, adapters, compound: false, selectTimeoutMs: Number(process.env.TESTGATE_SELECT_TIMEOUT_MS || 30000), baseRef })
   if (!d && originalShell !== undefined) {
     // cd等が実行された後のcwdでアダプタが無ければ、元の単純コマンドを実行する。
     // globも元のシェルに展開させる。対応外のテストを成功扱いして飛ばさない。

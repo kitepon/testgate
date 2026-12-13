@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | bin/testgate.mjs hook | harness event→extract/analyze→shellPlan→rewrite/hookOutput→harness | analyze(lib/analyze.mjs)は複合を引用符・$(...)・here-docの外だけで分けて本物のテストだけ段階0に数える。shellPlan(lib/shell.mjs)がOS・harness・toolごとの包み方を決める: 非Windowsはposix複合とposix単一、WindowsはClaudeのBash(Git Bash、CLAUDE_CODE_GIT_BASH_PATH→標準の置き場、無ければ包まない)だけposix複合と単一、PowerShellとCodexはpwshの単一、他は通す。段階1の書換（複合・単一とも）はinvocationIdを発行してrewrite行に残し、`--invocation-id`・`--harness`・`--session`をrunへ渡す。対象外はRTKへ、対応外は素通り。hookはexit2を返さない |
 | 登録入口(registration entry v1。契約はregistration-contract.md) | 登録者（BellTeam=Epinel/rtk-hooks.mjs、端末=ドリリー）→harness設定のPreToolUse項目`node <R>/current/bin/testgate.mjs hook <H>`（`rtk hook <H>`の代わりの1項目のみ）→bin/testgate.mjs hook | `<R>/current/bin/testgate.mjs`が読めれば登録、無ければ`rtk hook <H>`。path・argv・hookのI/Oは固定、版の切替は`current`付替えだけで再登録・Codex再信頼は不要。hookはexit2を返さず内部失敗は素通り。変更はv2で登録者へ告知し併存期間を置く |
-| lib/gate.mjs decide | argv/cwd/env＋Git差分＋lastFullPass→adapter選択結果 | Git失敗はpassthrough。adapter.selectを先に呼び、passthrough（名指し・絞り込み済み・複合）はそのまま返して基準作成に読み替えない。その後、基準無しで変更0件またはnoneの時だけfull（establish）で基準作成。select timeoutの元処理取消までは保証しない |
+| lib/gate.mjs decide | argv/cwd/env＋Git差分＋(外部`--base`/`TESTGATE_BASE` または lastFullPass)→adapter選択結果 | Git失敗・外部base解決失敗はpassthrough。外部base指定時はmerge-base差分でnone/subsetを返しestablishに落とさない。adapter.selectを先に呼び、passthrough（名指し・絞り込み済み・複合）はそのまま返して基準作成に読み替えない。その後、基準無しで変更0件またはnoneの時だけfull（establish）で基準作成。select timeoutの元処理取消までは保証しない |
 | lib/rewrite.mjs buildRunCommand / lib/compound.mjs | 元の語・本体argv→包んだコマンド行（`node <入口> run [--cwd DIR] [--original-shell CMD] [--invocation-id ID] [--harness H] [--session S] -- <本体>`）。前置きは環境変数・`env`・`time`・`timeout 数値`（単位s/m/h/d可）だけ許し、`time`/`timeout`は元の位置のまま本体だけを差し替える（外側のtimeoutの終了値124・シグナル・`time`の出力は関所の外側で効く）。timeoutのオプション（-k/-s/--foreground等）・nice・nohup・pwshの前置きは包まない。語頭の`~`と`=~`・`:~`だけが動的（展開される）で、語中の`~`（FullyQualifiedName~X）は固定。包む時、語頭・`=`/`:`直後の`~`は引用して展開を防ぐ | 包めない形はnull→段階0へ中継 |
 | lib/adapters.mjs | detect/select公開契約→mode/argv/reason | adapter内部の選択と結果読取は各言語担当。契約はadapter-contract.md |
 | lib/run.mjs execCapture | 選択argv＋cwd/env→status/output/duration/timedOut | 子プロセス出力はメモリのみ。意図したfullは時間制限、establish/passthroughは同制限なし。SIGTERM後5秒でSIGKILL。関所が受けたSIGTERM（外側の`timeout`が送る）は子へ渡し、子の終了を待って子の終了値で返る（TERMを無視する子を残さない） |
@@ -26,7 +26,7 @@ pathの優先順はTESTGATE_LOG→XDG_STATE_HOME/testgate/log.jsonl→(HOMEま�
 
 | module | 担当 | source | 公開port（provides） | 使うport（uses） |
 | --- | --- | --- | --- | --- |
-| core | シラツル | bin/ lib/(lib/prune含む) test/ docs/ package.json ほか | 登録入口v1（hook）、run（`--cwd`/`--original-shell`/`--invocation-id`/`--harness`/`--session`対応）、生log.jsonl（schemaVersion印なし。version・invocationId・harness・session・root・treeId含む）、adapter読込(lib/adapters.mjs)、試験専用helper（test/tmp.mjs、lib/prune/{candidates,index,tmp-root}.mjs）。baseline state.jsonは内部状態で読者なし | rtk hook中継、各adapterのadapter契約v0.6、停止中のprune契約 |
+| core | シラツル | bin/ lib/(lib/prune含む) test/ docs/ package.json ほか | 登録入口v1（hook）、run（`--cwd`/`--base`/`--original-shell`/`--invocation-id`/`--harness`/`--session`対応、`TESTGATE_BASE`対応）、生log.jsonl（schemaVersion印なし。version・invocationId・harness・session・root・treeId含む）、adapter読込(lib/adapters.mjs)、試験専用helper（test/tmp.mjs、lib/prune/{candidates,index,tmp-root}.mjs）。baseline state.jsonは内部状態で読者なし | rtk hook中継、各adapterのadapter契約v0.6、停止中のprune契約 |
 | adapter-javascript | エーテル | adapters/javascript/ | adapter契約v0.6 | なし |
 | adapter-pytest | マナ | adapters/pytest/ | adapter契約v0.6、prune契約 | なし |
 | adapter-rustgo | ジエン | adapters/rustgo/ | adapter契約v0.6、prune契約 | 試験時のみcoreの試験専用helper |
