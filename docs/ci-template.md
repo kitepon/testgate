@@ -115,3 +115,45 @@ const r = spawnSync(cmd[0], cmd.slice(1), { stdio: 'inherit' })
 process.exit(r.status ?? 1)
 ```
 
+## PR無し中間リモートブランチの自動回収（`push: main` 独立ジョブ）
+
+中間工程を「作業ブランチ＋SHA」で合流役へ渡して `cherry-pick` / `squash merge` すると、PR が無いため `delete_branch_on_merge` でも `git branch -r --merged` でも消えず `origin` に残る。注意力頼みを排すため、PR ジョブの `contents: read` 最小権限を汚さない **独立ジョブ** として `push: branches: [main]` 時のみ次を走らせる：
+
+- 保護ブランチ（`main` 等）と Open PR の `headRefName` を除外した全リモートブランチに対し、`git merge-tree --write-tree origin/main "origin/$branch"` が exit 0 かつ出力ツリー OID が `origin/main^{tree}` と一致（全変更が `main` に 100% 反映済みと数学的に証明）したブランチのみ自動削除する。
+
+```yaml
+  prune-absorbed-branches:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Delete remote branches fully absorbed into main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch --prune origin '+refs/heads/*:refs/remotes/origin/*'
+          MAIN_TREE=$(git rev-parse 'origin/main^{tree}')
+          PROTECTED=$(gh api "repos/${{ github.repository }}/branches?protected=true&per_page=100" --jq '.[].name' || true)
+          OPEN_PRS=$(gh pr list --repo "${{ github.repository }}" --state open --limit 200 --json headRefName --jq '.[].headRefName' || true)
+          SKIP=$(printf '%s\n%s\n%s\n' "main" "$PROTECTED" "$OPEN_PRS" | sed '/^$/d' | sort -u)
+          git for-each-ref --format='%(refname:short)' refs/remotes/origin/ | sed 's|^origin/||' | while IFS= read -r branch; do
+            [ -z "$branch" ] && continue
+            [ "$branch" = "HEAD" ] && continue
+            if printf '%s\n' "$SKIP" | grep -Fxq "$branch"; then
+              continue
+            fi
+            if TREE=$(git merge-tree --write-tree origin/main "origin/$branch" 2>/dev/null) && [ "$TREE" = "$MAIN_TREE" ]; then
+              echo "Pruning absorbed branch: $branch"
+              gh api -X DELETE "repos/${{ github.repository }}/git/refs/heads/$branch" || true
+            fi
+          done
+```
+
