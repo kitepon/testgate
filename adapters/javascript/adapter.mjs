@@ -643,7 +643,10 @@ function selectNative({ command, info, argv, cwd, files, base, say, pass }) {
 // ---- node --test: テストファイルの候補
 
 const GLOB_MAGIC = /[*?[\]{}]/
-const DEFAULT_TEST_FILE = /(^|\/)(([^/]+[.\-_]test)|(test-[^/]+)|test)\.[cm]?[jt]s$|(^|\/)test\/(.+\/)?[^/]+\.[cm]?[jt]s$/
+const EXPLICIT_TEST_FILE = /(^|\/)(([^/]+[.\-_]test)|(test-[^/]+)|test)\.[cm]?[jt]s$/
+const DEFAULT_TEST_FILE = new RegExp(`${EXPLICIT_TEST_FILE.source}|(^|\\/)test\\/(.+\\/)?[^/]+\\.[cm]?[jt]s$`)
+// shortcut: node は test/ 配下の全ファイルを走らせるが、helpers 等の中の名前がテストでない物は走らせても意味が無く固まる事があるので候補から外す。厳密に node と揃えたくなったら外す。
+const NON_TEST_DIR = /(^|\/)(helpers|fixtures|support|__fixtures__|__mocks__)\//
 
 // {a,b} を先に展開する。
 function expandBraces(pattern) {
@@ -742,7 +745,7 @@ function discoverTests(dir, budget) {
         if (entry.name !== 'node_modules' && !entry.name.startsWith('.')) walk(path)
       } else if (entry.isFile()) {
         const rel = toPosix(relative(dir, path))
-        if (DEFAULT_TEST_FILE.test(rel) && (typescript || !/ts$/.test(rel))) found.push(path)
+        if (DEFAULT_TEST_FILE.test(rel) && (EXPLICIT_TEST_FILE.test(rel) || !NON_TEST_DIR.test(rel)) && (typescript || !/ts$/.test(rel))) found.push(path)
       }
     }
   }
