@@ -87,6 +87,26 @@ test('引数なしとディレクトリ指定は node の名前規則で候補�
   assert.deepEqual(braces.argv, ['env', 'TZ=UTC', 'node', '--test', 'test/price.test.mjs', 'test/tax.test.mjs'])
 })
 
+test('引数なしの候補から、test/ 配下の helpers などの非テストファイルを外す（依存はたどる）', async t => {
+  const cwd = makeRepo(t, {
+    'package.json': JSON.stringify({ type: 'module' }),
+    'src/lib.mjs': 'export default 1\n',
+    'test/helpers/util.mjs': "import '../../src/lib.mjs'\n",
+    'test/helpers/server.mjs': "import '../../src/lib.mjs'\nsetInterval(() => {}, 1000)\n",
+    'test/helpers/x.test.mjs': "import '../../src/lib.mjs'\n",
+    'test/fixtures/data.mjs': "import '../../src/lib.mjs'\n",
+    'test/a.test.mjs': "import './helpers/util.mjs'\n",
+    'test/plain.mjs': "import '../src/lib.mjs'\n",
+    'test/alone.test.mjs': '\n',
+  })
+  const result = await run(cwd, ['node', '--test'], ['src/lib.mjs'])
+  assert.equal(result.mode, 'subset')
+  // helpers/server.mjs と fixtures/data.mjs は名前がテストでないので候補にしない。helpers/util.mjs 経由の a.test.mjs、helpers の中でも名前がテストの x.test.mjs、test/ 直下の plain.mjs は今までどおり選ぶ。
+  assert.deepEqual(result.argv, ['node', '--test', 'test/a.test.mjs', 'test/helpers/x.test.mjs', 'test/plain.mjs'])
+  // ヘルパーを変えた時は、それを import するテストを選ぶ（辺は切っていない）。
+  assert.deepEqual((await run(cwd, ['node', '--test'], ['test/helpers/util.mjs'])).argv, ['node', '--test', 'test/a.test.mjs'])
+})
+
 test('npm test は、同じ動きになる時だけ直接の呼び出しへ書き換える', async t => {
   const cwd = copyFixture(t, 'node-repo')
   const result = await run(cwd, ['npm', 'test'], ['src/price.mjs'])
