@@ -1,0 +1,22 @@
+# testgate JavaScript adapter module
+
+- Owner: エーテル (`bot-2a505f98`)
+- Manifest: [module.json](./module.json)
+- Adapter doc (supported commands, mode table): [../../../../adapters/javascript/README.md](../../../../adapters/javascript/README.md)
+- Contract: [../../../adapter-contract.md](../../../adapter-contract.md)
+
+## Port
+`select({ argv, cwd, env, changed, base, full })` -> `{ argv, mode, reason }` with mode in `subset | full | none | passthrough`. `detect`, `parseOutput`, `stripCounts` are the other contract entries. No other module is reached (`uses: []`).
+
+## Selection flow (adapters/javascript/adapter.mjs)
+```
+select -> parseCommand/inspect -> passthrough guards (nested, narrowing, watch...)
+       -> selectNative (Jest/Vitest) | selectNode (node --test)
+selectNative: files==[] -> none; globalFile? -> full; coverage -> full; docs only -> none; else subset (--changed / --onlyChanged)
+selectNode:   files==[] -> none; globalFile? -> full; coverage -> full;
+              discoverTests -> Graph (import reverse index) -> dependents(changed) -> subset | none | full
+```
+`globalFile(changed, runner, scope)` is a pure decision on the changed paths. State: none (reads `package.json` / `pnpm-workspace.yaml` of the repo root only for the workspace check).
+- Runner/compiler configs, `.npmrc`, `tsconfig*`, `node_modules/`: global by file name, anywhere.
+- `package.json` and lockfiles (`package-lock.json`, `npm-shrinkwrap.json`, `yarn.lock`, `pnpm-lock.yaml`, `bun.lock[b]`): global when at repo root, in an ancestor of the run directory (`execCwd`), or when the repo is a workspace (root `package.json` `workspaces` or `pnpm-workspace.yaml`). A strictly nested non-workspace one goes through the normal selection (Jest/Vitest: `subset`; node: `subset` if a test reaches it, else `none`). `--prefix`/`-w` runs keep the by-name rule.
+- Failure: any thrown error or exhausted budget -> `passthrough` (original argv).
