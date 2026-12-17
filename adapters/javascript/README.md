@@ -61,7 +61,7 @@
 | 入れ子の script（`test:sensor` = `npm --prefix sensor test` のように別の script を一段だけ呼ぶ）。追加の引数が無く、package.json のある場所から呼ばれた Jest・Vitest だけ、内側の呼び出しへ置き換えて選ぶ。それ以外は `passthrough` | `subset` / `passthrough` | 内側の呼び出し + `-- --changed` |
 | 範囲を絞るオプションがある（`-t`、`--testNamePattern`、`--test-name-pattern`、`--test-only`、`--onlyChanged`、`--changedSince`、`--changed`、`--findRelatedTests`、`--shard`、`--project` など） | `passthrough` | 元のまま |
 | 利用者が argv で打ったファイルの名指し（Jest と Vitest は位置引数があれば全部。`node --test` は glob でもディレクトリでもない引数） | `passthrough` | 元のまま |
-| 全体に効くファイルが変わった（`package.json`、ロックファイル、`tsconfig*.json`、`.npmrc`、`jest.config.*`、`babel.config.*`、`vitest.config.*`、`vite.config.*`、`node_modules/` の下など） | `full` | 元のまま |
+| 全体に効くファイルが変わった（`package.json`、ロックファイル、`tsconfig*.json`、`.npmrc`、`jest.config.*`、`babel.config.*`、`vitest.config.*`、`vite.config.*`、`node_modules/` の下など）。`package.json` とロックファイル（`package-lock.json`、`npm-shrinkwrap.json`、`yarn.lock`、`pnpm-lock.yaml`、`bun.lock[b]`）は、リポジトリのルート・実行場所の祖先にある時と、workspace 構成（ルートの `package.json` に `workspaces`、または `pnpm-workspace.yaml`）の時だけ。workspace でない入れ子の別 package の物は依存の選択に任せる（Jest・Vitest は `subset`、`node --test` は参照されていれば `subset`、無ければ `none`） | `full` | 元のまま |
 | coverage 付き（`--coverage`、`--experimental-test-coverage`） | `full` | 元のまま |
 | Jest・Vitest で、変更が文書だけ（`.md`、`.txt` など） | `none` | — |
 | Jest・Vitest で、git リポジトリの外 | `passthrough` | 元のまま |

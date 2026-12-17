@@ -555,12 +555,27 @@ function normalizeChanged(changed) {
   return [...seen]
 }
 
-function globalFile(changed, runner) {
+// package.json とロックファイル。入れ子の別 package の物は、ここでは全体に効くとは見ない（scope を渡した時だけ）。
+const PACKAGE_FILE = /^(package\.json|package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lockb?)$/
+
+function isWorkspaceRoot(root) {
+  if (isFile(join(root, 'pnpm-workspace.yaml'))) return true
+  try { return Boolean(JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).workspaces) } catch { return false }
+}
+
+// scope = { root, execCwd }。リポジトリのルート・実行場所の祖先にある物、workspace 構成の物は全体に効く。
+// 入れ子で workspace でない package の物は、依存の選択に任せる。scope が無ければ名前だけで決める。
+function globalFile(changed, runner, scope) {
   const patterns = [...GLOBAL_FILES.common, ...GLOBAL_FILES[runner]]
+  let workspaces
   return changed.find(path => {
     if (/(^|\/)node_modules(\/|$)/.test(path)) return true
     const base = path.replace(/\/$/, '').split('/').pop()
-    return patterns.some(pattern => pattern.test(base))
+    if (!patterns.some(pattern => pattern.test(base))) return false
+    if (!scope || !PACKAGE_FILE.test(base) || !path.includes('/')) return true
+    if (isInside(resolve(scope.root, dirname(path)), scope.execCwd)) return true
+    workspaces ??= isWorkspaceRoot(scope.root)
+    return workspaces
   })
 }
 
@@ -613,7 +628,7 @@ function selectNative({ command, info, argv, cwd, files, base, say, pass }) {
   if (info.positionals.length > 0) return pass(say(`テストの指定（${info.positionals[0]}）が既にあるので触らない`))
   if (files.length === 0) return pass(say('変更が無いので流す物が無い'), 'none')
 
-  const globalHit = globalFile(files, runner)
+  const globalHit = globalFile(files, runner, command.moved ? undefined : { root: findRepoRoot(cwd), execCwd: resolve(cwd) })
   if (globalHit) return pass(say(`全体に効くファイル（${globalHit}）が変わったので全部流す`), 'full')
   if (info.coverage) return pass(say('coverage の計測は全体が前提なので全部流す'), 'full')
   if (files.every(path => DOCUMENT.test(path))) return pass(say('変更は文書だけで、関わるテストが無い'), 'none')
@@ -999,7 +1014,7 @@ function selectNode({ command, info, argv, cwd, files, say, pass }) {
   if (missing !== undefined) return pass(say(`script に書かれたファイル（${missing}）が見つからないので触らない`))
   if (files.length === 0) return pass(say('変更が無いので流す物が無い'), 'none')
 
-  const globalHit = globalFile(files, 'node')
+  const globalHit = globalFile(files, 'node', { root: findRepoRoot(execCwd), execCwd: resolve(execCwd) })
   if (globalHit) return pass(say(`全体に効くファイル（${globalHit}）が変わったので全部流す`), 'full')
   if (info.coverage) return pass(say('coverage の計測は全体が前提なので全部流す'), 'full')
 
