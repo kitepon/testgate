@@ -14,8 +14,10 @@ const LABEL = { jest: 'jest', vitest: 'vitest', node: 'node --test' }
 
 // select は 5 秒以内に返す契約。逆引きがこの時間を超えたら passthrough にする。
 const SELECT_BUDGET_MS = 3500
-// 選んだファイルを並べた argv がこの長さを超えたら、元の argv のまま全部流す（Windows のコマンド行上限）。
-const MAX_ARGV_CHARS = 7000
+// 選んだファイルを並べた argv がこの長さを超えたら、元の argv のまま全部流す。
+// Windows は cmd.exe 経由（npm の .cmd など）の 8191 字に余裕を取った値。POSIX は sh -c の 1 引数の上限 128 KiB（MAX_ARG_STRLEN）の内側。
+// shortcut: 上限を超えたら分割実行せず full にする。それでも足りない repo が出たらファイル一覧渡しへ。
+export const argvLimit = (platform = process.platform) => (platform === 'win32' ? 7000 : 100_000)
 const MAX_WALK_ENTRIES = 50_000
 const MAX_SOURCE_BYTES = 2_000_000
 const MAX_FAILURES = 50
@@ -1070,7 +1072,7 @@ function selectNode({ command, info, argv, cwd, files, say, pass }) {
     const chosen = [...selected].map(file => toPosix(relative(execCwd, file)))
     if (chosen.some(file => GLOB_MAGIC.test(file))) return pass(say('選んだファイル名に glob の記号があり、並べて渡せないので全部流す'), 'full')
     const next = [...lead, ...chosen]
-    if (next.join(' ').length > MAX_ARGV_CHARS) return pass(say('選んだファイルが多くコマンド行に収まらないので全部流す'), 'full')
+    if (next.join(' ').length > argvLimit()) return pass(say('選んだファイルが多くコマンド行に収まらないので全部流す'), 'full')
     const via = script ? `。script「${script.name}」を直接の呼び出しへ書き換えた` : ''
     return { argv: next, mode: 'subset', reason: say(`import の逆引きで、候補 ${candidates.length} ファイルのうち ${chosen.length} を選んだ${note}${via}`) }
   } catch (error) {
