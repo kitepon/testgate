@@ -23,9 +23,10 @@ test('argvLimit: Windows は 7000、それ以外は 100000', () => {
 
 test('7000 字を超える argv でも、上限の内側なら subset（Windows 以外）', async t => {
   const result = await run(makeRepo(t, repo(150)), ALL, ['src/shared.mjs'])
+  // Windows の上限は 7000 なので full（元の短い argv）。ここで先に返す。
+  if (process.platform === 'win32') return assert.equal(result.mode, 'full')
   const joined = result.argv.join(' ').length
   assert.ok(joined > 7000, `argv ${joined}`)
-  if (process.platform === 'win32') return assert.equal(result.mode, 'full')
   assert.equal(result.mode, 'subset')
   assert.equal(result.argv.length, 2 + 150)
 })
