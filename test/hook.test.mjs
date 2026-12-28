@@ -32,7 +32,9 @@ for (const [harness, event, runner] of cases) {
     const dir = tmp('testgate-')
     const log = join(dir, 'log.jsonl')
     const { ours, theirs } = run(harness, event, { TESTGATE_LOG: log, BELLTEAM_BOT_ID: 'bot-test' })
-    assert.equal(ours.stdout, theirs.stdout, 'stdout が RTK と一致する')
+    // cursor の permission:"ask" は暫定で外す（rtk-maint/cursor-ask/t1）
+    const expected = harness === 'cursor' ? theirs.stdout.replace('"permission":"ask",', '') : theirs.stdout
+    assert.equal(ours.stdout, expected, 'stdout が RTK と一致する')
     assert.equal(ours.status, theirs.status, '終了コードが RTK と一致する')
     if (runner) {
       const rows = readFileSync(log, 'utf8').trim().split('\n').map(JSON.parse)
@@ -90,6 +92,18 @@ test('BOM 付きの入力でも判定できる', { skip: !hasRtk && 'rtk が無�
   const r = spawnSync('node', [bin, 'hook', 'claude'], { input: raw, encoding: 'utf8', env: { ...process.env, TESTGATE_LOG: log } })
   assert.equal(r.status, spawnSync('rtk', ['hook', 'claude'], { input: raw, encoding: 'utf8' }).status)
   assert.equal(existsSync(log), true)
+})
+
+test('cursor の permission:"ask" だけを外し、他の出力は RTK のまま返す', () => {
+  const dir = tmp('tg-cursor-ask-')
+  // node hook <harness> として起動し、RTK の代わりに FAKE_OUT をそのまま出す。
+  writeFileSync(join(dir, 'hook'), 'process.stdout.write(process.env.FAKE_OUT)\n')
+  const relay = (harness, out) => spawnSync(process.execPath, [bin, 'hook', harness], { cwd: dir, input: JSON.stringify({ command: 'git status', tool_input: { command: 'git status' } }), encoding: 'utf8', env: { ...process.env, RTK_BIN: process.execPath, FAKE_OUT: out, TESTGATE_LOG: join(dir, 'l') } }).stdout
+  const out = (permission) => JSON.stringify({ continue: true, permission, updated_input: { command: 'rtk git status' } })
+  assert.deepEqual(JSON.parse(relay('cursor', out('ask'))), { continue: true, updated_input: { command: 'rtk git status' } })
+  for (const p of ['allow', 'deny']) assert.equal(relay('cursor', out(p)), out(p))
+  assert.equal(relay('cursor', 'not json'), 'not json')
+  assert.equal(relay('claude', out('ask')), out('ask'))
 })
 
 test('rtk hook が時間内に返らない時は、書き換えずに通して exit 1 で知らせる（2 は使わない）', () => {
