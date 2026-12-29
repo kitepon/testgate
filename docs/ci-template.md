@@ -197,4 +197,10 @@ const isMacNarrow =
 const testArgs = isMacNarrow ? MACOS_TESTS : []
 ```
 
+### Mechanical CI Intake Gate (`testgate check-mac-scope`)
+- Full design and contract: [mac-ci-intake-gate.md](mac-ci-intake-gate.md).
+- Declare `.testgate-mac.json` (`version: 1`, `mode: "narrowed" | "ios-app" | "macos-build" | "none"`, `tests` / `smokeTests` / `allowedWorkflows`) as the **single source of truth** read directly by the repository's macOS test runner (no duplicate hardcoded lists).
+- Run `node "${{ runner.temp }}/testgate/bin/testgate.mjs" check-mac-scope --gha-annotations` in `classify` **before** `linux` / `windows` / `macos` start (step budget `<= 5s`). On violation, `classify` rejects immediately with self-service `::error::` fix instructions without wasting Linux or MacBook Air minutes.
+- Wire `macos` with `needs: [classify, linux]` and `if: always() && ...` (exact condition in [mac-ci-intake-gate.md](mac-ci-intake-gate.md#33-exact-workflow-graph--macosif--gate-contract-f3--f5-fix)) so `linux` failures never touch MacBook Air while `windows` stays independent (`needs: [classify]`).
+
 

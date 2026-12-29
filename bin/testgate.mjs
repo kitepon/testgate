@@ -21,6 +21,7 @@ import { analyze } from '../lib/analyze.mjs'
 import { fallbackArgv, shellPlan } from '../lib/shell.mjs'
 import { verifyTreeEvidence } from '../lib/pr-evidence.mjs'
 import { execTimeout } from '../lib/exec-timeout.mjs'
+import { checkMacScope, formatRejection, parseCheckMacScopeArgs } from '../lib/mac-scope.mjs'
 
 const [, , sub, harness, ...rest] = process.argv
 const tail = process.argv.slice(3)
@@ -70,6 +71,20 @@ if (sub === 'hook' && HARNESSES.includes(harness)) {
   const result = verifyTreeEvidence({ cwd, treeId, env: process.env })
   console.log(JSON.stringify(result))
   process.exit(result.ok ? 0 : 1)
+} else if (sub === 'check-mac-scope') {
+  // CI 受付機構用: testgate check-mac-scope [--cwd DIR] [--manifest PATH] [--override-full] [--workflows-only] [--gha-annotations]
+  const opts = parseCheckMacScopeArgs(tail)
+  if (opts.error) {
+    console.error(`testgate check-mac-scope: ${opts.error}`)
+    process.exit(2)
+  }
+  const result = checkMacScope(opts)
+  console.log(JSON.stringify(result))
+  if (!result.ok) {
+    process.stderr.write(formatRejection(result, { ghaAnnotations: opts.ghaAnnotations, manifest: opts.manifest }))
+    process.exit(1)
+  }
+  process.exit(0)
 } else if (sub === 'decide') {
   // 開発用: testgate decide [--base REF] "<command>" → アダプタの判断を表示（実行しない）
   let baseRef
@@ -90,7 +105,7 @@ if (sub === 'hook' && HARNESSES.includes(harness)) {
   process.stderr.write(`testgate: unknown harness "${harness}"; passing command through\n`)
   process.exit(1)
 } else {
-  console.error('usage: testgate hook <claude|codex|cursor|grok|antigravity> | testgate run [--cwd DIR] [--base REF] -- <command...> | testgate prune [--cwd DIR] [--sample N] | testgate prune --merge-only NAME [--cwd DIR] | testgate inspect <command>')
+  console.error('usage: testgate hook <claude|codex|cursor|grok|antigravity> | testgate run [--cwd DIR] [--base REF] -- <command...> | testgate check-mac-scope [--cwd DIR] [--manifest PATH] [--override-full] [--workflows-only] [--gha-annotations] | testgate verify-tree [--cwd DIR] [--tree OID] | testgate exec-timeout <sec> -- <command> | testgate prune [--cwd DIR] [--sample N] | testgate inspect <command>')
   process.exit(2)
 }
 
