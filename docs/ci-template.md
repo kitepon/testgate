@@ -157,3 +157,44 @@ process.exit(r.status ?? 1)
           done
 ```
 
+## OS-Split macOS CI Contract (Self-Hosted `macos-native`)
+
+Owner directive (2026-12-29): the shared MacBook Air runner (`macos-native`) is a single-slot resource shared with iOS simulators and Xcode builds. Non-iOS-app repositories MUST NOT repeat their entire OS-independent test suite on `macos-native`.
+
+### Standard Rules
+
+1. **Linux runs the full suite**: `linux-workstation` (or `ubuntu-latest`) owns full unit/integration test coverage (diff-scoped on routine PRs via `testgate --base`, full on `main`/release or `TESTGATE_FULL=1`).
+2. **`macos-native` runs macOS-specific tests only**: Restrict `macos-native` CI to tests that exercise darwin-specific behavior (smoke, process/signal/PTY/tmux, Unix socket/path/filesystem semantics, launchd/Keychain/platform setup, native macOS bindings, or macOS build/compile checks). Target runtime: ~1–2 minutes.
+3. **Never fall back to the full OS-independent suite on shared-core changes**: Even when a PR touches shared core files or `package.json` (causing `testgate` to select `full`), `macos-native` MUST execute only the macOS-specific test list unless the explicit full override is enabled.
+4. **Explicit full-suite override**: Provide an opt-in override (`PRODUCT_CI_MACOS_FULL=1`, e.g. wired to a `workflow_dispatch` boolean input `macos_full`) so maintainers can still run the full suite on macOS on demand.
+5. **Keep the macOS test list verified**: Add a small unit test asserting that every path in the macOS-specific list exists and that narrowing applies only on `darwin` without reducing Linux or Windows coverage.
+6. **Standalone compatibility**: Repositories that run outside BellTeam keep working with standard `npm test` / runner commands when no CI env var is set.
+
+### Minimal Pattern (`workflow_dispatch` + runner script)
+
+```yaml
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      macos_full:
+        description: "Run full test suite on macos-native"
+        type: boolean
+        default: false
+```
+
+```js
+// In scripts/run-product-ci-tests.mjs (or equivalent CI test entry)
+const MACOS_TESTS = [
+  'test/smoke.test.mjs',
+  // ...darwin-specific test files owned by this repository
+]
+
+const isMacNarrow =
+  process.platform === 'darwin' && process.env.PRODUCT_CI_MACOS_FULL !== '1'
+const testArgs = isMacNarrow ? MACOS_TESTS : []
+```
+
+
