@@ -11,6 +11,7 @@
    - glob（`'test/*.test.mjs'` 等）を渡す場合は、①必ずシングルクォートする（未クォートだと bash が展開して「ファイルの名指し」扱いになり `passthrough` 落ちする）、②**Node 22 以上を必須**とする（Node 20.19 未満では `full`/`passthrough` 時にリテラル glob を展開できない）。Node 20 互換が必要なら引数なし `node --test` または単一ランナーの `npm test` を使う。
 5. **フルテスト（`TESTGATE_FULL=1`）は出荷・リリース前のみ**。日常の PR では `--base origin/${{ github.base_ref }}` による `none` / `subset` 実行を使う。
 6. **`actions/checkout` は `fetch-depth: 0`（または base ブランチの merge-base が取れる深さ）にする**。`--base` の ref が解決できない浅いクローンでは安全側として `passthrough` へ落ちる。
+7. **重いビルド・Docker イメージ作成／公開・リリース成果物ビルドを `on.push`（`branches: [main]`）で自動起動しない**。高頻度の `main` 反映でランナー行列が詰まるため、これらは明示的な `workflow_dispatch`（またはタグ固定の公開ワークフロー）のみで実行する。下の `prune-absorbed-branches` のような軽量な事後掃除ジョブとは明確に分ける。
 
 ## 標準テンプレート（Node.js / JavaScript の例）
 
@@ -202,5 +203,14 @@ const testArgs = isMacNarrow ? MACOS_TESTS : []
 - Declare `.testgate-mac.json` (`version: 1`, `mode: "narrowed" | "ios-app" | "macos-build" | "none"`, `tests` / `smokeTests` / `allowedWorkflows`) as the **single source of truth** read directly by the repository's macOS test runner (no duplicate hardcoded lists).
 - Run `node "${{ runner.temp }}/testgate/bin/testgate.mjs" check-mac-scope --gha-annotations` in `classify` **before** `linux` / `windows` / `macos` start (step budget `<= 5s`). On violation, `classify` rejects immediately with self-service `::error::` fix instructions without wasting Linux or MacBook Air minutes.
 - Wire `macos` with `needs: [classify, linux]` and `if: always() && ...` (exact condition in [mac-ci-intake-gate.md](mac-ci-intake-gate.md#33-exact-workflow-graph--macosif--gate-contract-f3--f5-fix)) so `linux` failures never touch MacBook Air while `windows` stays independent (`needs: [classify]`).
+
+## Release, Docker, and Heavy Builds (`workflow_dispatch` Only)
+
+Owner directive (2026-12-29): across all BellTeam-developed repositories, automatic heavy builds, Docker image builds/publishes, and release-artifact packaging MUST NOT trigger on `push: branches: [main]`.
+
+1. **Explicit trigger only**: Use `workflow_dispatch` (or explicit release tags such as `tags: ['v*']` for OIDC package publishing) for Docker builds, multi-arch image publishes, desktop/mobile release packaging, and `bundled-swap` verification.
+2. **Distinguish lightweight housekeeping from heavy builds**: `push: branches: [main]` in template snippets above (such as `prune-absorbed-branches`, `ubuntu-latest`, `<1m`) is strictly for lightweight post-merge housekeeping or diff-scoped validation — never attach Docker/release-artifact builds to `push: branches: [main]`.
+3. **Security boundary**: Keep `linux/arm64` native builds and GitHub OIDC attestation / Trusted Publishing (`id-token: write`) on GitHub-hosted runners (`ubuntu-24.04` / `ubuntu-24.04-arm`).
+
 
 
