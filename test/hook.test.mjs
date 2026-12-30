@@ -32,7 +32,7 @@ for (const [harness, event, runner] of cases) {
     const dir = tmp('testgate-')
     const log = join(dir, 'log.jsonl')
     const { ours, theirs } = run(harness, event, { TESTGATE_LOG: log, BELLTEAM_BOT_ID: 'bot-test' })
-    // cursor の permission:"ask" は暫定で外す（rtk-maint/cursor-ask/t1）
+    // cursor の permission:"ask" は外す（rtk-ai/rtk#5640）
     const expected = harness === 'cursor' ? theirs.stdout.replace('"permission":"ask",', '') : theirs.stdout
     assert.equal(ours.stdout, expected, 'stdout が RTK と一致する')
     assert.equal(ours.status, theirs.status, '終了コードが RTK と一致する')

@@ -4,9 +4,9 @@
 
 | 接点 | 入力→出力・所有 | 状態/失敗 |
 | --- | --- | --- |
-| bin/testgate.mjs hook | harness event→extract/analyze→shellPlan→rewrite/hookOutput→harness | analyze(lib/analyze.mjs)は複合を引用符・$(...)・here-docの外だけで分けて本物のテストだけ段階0に数える。shellPlan(lib/shell.mjs)がOS・harness・toolごとの包み方を決める: 非Windowsはposix複合とposix単一、WindowsはClaudeのBash(Git Bash、CLAUDE_CODE_GIT_BASH_PATH→標準の置き場、無ければ包まない)だけposix複合と単一、PowerShellとCodexはpwshの単一、他は通す。段階1の書換（複合・単一とも）はinvocationIdを発行してrewrite行に残し、`--invocation-id`・`--harness`・`--session`をrunへ渡す。対象外はRTKへ（cursorだけ、RTKの出力の`permission:"ask"`を外して返す暫定。rtk-maint/cursor-ask/t1で撤去）、対応外は素通り。hookはexit2を返さない |
+| bin/testgate.mjs hook | harness event→extract/analyze→shellPlan→rewrite/hookOutput→harness | analyze(lib/analyze.mjs)は複合を引用符・$(...)・here-docの外だけで分けて本物のテストだけ段階0に数える。shellPlan(lib/shell.mjs)がOS・harness・toolごとの包み方を決める: 非Windowsはposix複合とposix単一、WindowsはClaudeのBash(Git Bash、CLAUDE_CODE_GIT_BASH_PATH→標準の置き場、無ければ包まない)だけposix複合と単一、PowerShellとCodexはpwshの単一、他は通す。段階1の書換（複合・単一とも）はinvocationIdを発行してrewrite行に残し、`--invocation-id`・`--harness`・`--session`をrunへ渡す。対象外はRTKへ（cursorだけ、RTKの出力の`permission:"ask"`を外して返す。Cursorがaskを扱えずコマンドを拒むため。上流rtk-ai/rtk#5640が公式リリースに入ったら不要）、対応外は素通り。hookはexit2を返さない |
 | 登録入口(registration entry v1。契約はregistration-contract.md) | 登録者（BellTeam=Epinel/rtk-hooks.mjs、端末=ドリリー）→harness設定のPreToolUse項目`node <R>/current/bin/testgate.mjs hook <H>`（`rtk hook <H>`の代わりの1項目のみ）→bin/testgate.mjs hook | `<R>/current/bin/testgate.mjs`が読めれば登録、無ければ`rtk hook <H>`。path・argv・hookのI/Oは固定、版の切替は`current`付替えだけで再登録・Codex再信頼は不要。hookはexit2を返さず内部失敗は素通り。変更はv2で登録者へ告知し併存期間を置く |
-| lib/gate.mjs decide | argv/cwd/env＋Git差分＋(外部`--base`/`TESTGATE_BASE` または **同じ入口**の lastFullPassByEntry)→adapter選択結果 | Git失敗・外部base解決失敗はpassthrough。外部base指定時はmerge-base差分でnone/subsetを返しestablishに落とさない。adapter.selectを先に呼び、passthrough（名指し・絞り込み済み・複合）はそのまま返して基準作成に読み替えない。その後、基準無しで変更0件またはnoneの時だけfull（establish）で基準作成。select timeoutの元処理取消までは保証しない |
+| lib/gate.mjs decide | argv/cwd/env＋Git差分＋(外部`--base`/`TESTGATE_BASE` または **同じ入口**の lastFullPassByEntry)→adapter選択結果 | Git失敗・外部base解決失敗はpassthrough。外部base指定時はmerge-base差分でnone/subsetを返しestablishに落とさない。adapter.selectを先に呼び、passthrough（名指し・絞り込み済み・複合）はそのまま返して基準作成に読み替えない。その後、この入口の基準（外部指定があればそれ）が無く、変更0件またはnoneの時だけfull（establish）で基準作成。select timeoutの元処理取消までは保証しない |
 | lib/rewrite.mjs buildRunCommand / lib/compound.mjs | 元の語・本体argv→包んだコマンド行（`node <入口> run [--cwd DIR] [--original-shell CMD] [--invocation-id ID] [--harness H] [--session S] -- <本体>`）。前置きは環境変数・`env`・`time`・`timeout 数値`（単位s/m/h/d可）だけ許し、`time`/`timeout`は元の位置のまま本体だけを差し替える（外側のtimeoutの終了値124・シグナル・`time`の出力は関所の外側で効く）。timeoutのオプション（-k/-s/--foreground等）・nice・nohup・pwshの前置きは包まない。語頭の`~`と`=~`・`:~`だけが動的（展開される）で、語中の`~`（FullyQualifiedName~X）は固定。包む時、語頭・`=`/`:`直後の`~`は引用して展開を防ぐ | 包めない形はnull→段階0へ中継 |
 | lib/adapters.mjs | detect/select公開契約→mode/argv/reason | adapter内部の選択と結果読取は各言語担当。契約はadapter-contract.md |
 | lib/run.mjs execCapture | 選択argv＋cwd/env→status/output/duration/timedOut | 子プロセス出力はメモリのみ。意図したfullは時間制限、establish/passthroughは同制限なし。SIGTERM後5秒でSIGKILL。関所が受けたSIGTERM（外側の`timeout`が送る）は子へ渡し、子の終了を待って子の終了値で返る（TERMを無視する子を残さない） |
@@ -19,16 +19,18 @@
 
 ### 基準（全部通った記録）の状態遷移
 
-基準はリポジトリのrootと**入口key**の組ごとに一つ。入口key = sha256(JSON([`git rev-parse --show-prefix`, ...利用者が書いたargv]))。argvはadapterが絞った後の物（d.argv）ではなく元の物で、decideの読取とrunGateの記録が同じ関数で求める。生のargvはstateに残さない。ある入口の全部通過は、別の入口（`npm run test`と`npm run test:db`、別packageの`npm test`）の確認済みを意味しない。
+基準はリポジトリのrootと**入口key**の組ごとに一つ。入口key = `git rev-parse --show-prefix`・コマンド前に書かれた環境変数・利用者が書いたargvのhash（`lib/git.mjs entryKey`）。環境変数はhookの書換がコマンド前の代入の名前だけを`--env-names`で渡し（`TESTGATE_*`を除く）、runが自分の環境から値を読む。keyは sha256(JSON([prefix, 名前順の[名前,値], argv]))で、値はコマンド行への追加・log・stateに残さない。argvはadapterが絞った後の物（d.argv）ではなく元の物で、decideの読取とrunGateの記録が同じ関数で求める。生のargvはstateに残さない。ある入口の全部通過は、別の入口（`npm run test`と`npm run test:db`、別packageの`npm test`）の確認済みを意味しない。
 
 | 状態 ＼ 出来事 | 変更0件またはadapterがnone | 変更ありでsubset/full | full成功・treeStable!==false | 失敗・時間切れ・treeStable===false | passthrough |
 | --- | --- | --- | --- | --- | --- |
-| この入口の基準なし | full（establish）を流す | HEADとの差分で選んだ分を流す | 基準あり(HEAD) | 基準なしのまま（次もestablish） | 変えない |
+| この入口の基準なし | full（establish）を流す | rootの最後の通過commit（無ければHEAD）との差分で選んだ分を流す | 基準あり(HEAD) | 基準なしのまま（次もestablish） | 変えない |
 | この入口の基準あり(commit) | none（流さない） | 基準commitとの差分で選んだ分を流す | 基準あり(HEAD) | 前の基準のまま | 変えない |
 
 - 外部base（`--base`/`TESTGATE_BASE`）指定時は基準を読まない（従来どおり）。
 - 再起動後もstate.jsonから同じ状態で続く。読めない・key無しは「基準なし」で、一度全部流せば自力で「基準あり」へ進む。同時書込みで記録が一つ失われても、結果は全部流しが一回増えるだけ。
-- 旧`lastFullPass`（rootだけのkey）はどの入口が通ったか分からないので読まない。値は消さず残す（版を戻した時に旧版が読む）。移行直後は入口ごとに一回establishが走る。
+- 形は `lastFullPassByEntry[root][key] = commit`。rootだけのkeyの`lastFullPass`はどの入口が通ったか分からないので、通った証拠にはしない。この入口の基準が無い時の差分の起点にだけ使い（HEADとの差分だけでは、commit済みの壊れた変更を選ばなくなる）、全部通過のたびに従来どおり更新する（版を戻した時に旧版が読む）。移行直後は、変更が無いか関わるテストが無い入口で一回establishが走る。
+- `git rev-parse --show-prefix`が失敗した時は基準なしとして扱い、記録しない。
+- 限界: コマンド前に書かず先に`export`・`$env:`した環境変数と、手で`testgate run`を打つ時の前置きはkeyに入らない。消えたcloneや一度きりのコマンドの入口はstate.jsonから消さない。
 - 綴りの違う同じ入口（`npm test`と`npm run test`）は別keyで、全部流しが一回増える。
 
 データフロー: ドリリーがRTKのharness-entries.json（共通置き場/rtk）へ登録入口v1のcommandを公開→BellTeam（コンテナ）が読んでharness設定へ書く。端末はharness-entries.jsonを読まず、ドリリーのintegrations/rtk/register.mjsが同じcommandを端末のharness設定へ直接書く。いずれも登録者がcommandをharnessのhook設定へ書く→harnessがそのcommandを呼ぶ。testgateは自前の公開ファイルを持たない。新しいhook command/event（PostToolUse等）はドリリーへ渡してRTKのファイルを変える（以降はhook入力）。harness入力→hook判定→invocationId発行＋`--invocation-id`/`--harness`/`--session`付きrun包み→元shellの実行時cwd→runGate→decide（Git＋state→adapter.select→passthroughならそのまま、基準無しの変更0件/noneだけestablish full）→execCapture→adapter結果読取→表示＋log（複合経路のsubset成功時はstderrへ通知）。full成功かつ`treeStable!==false`→state（root×入口key。passthroughの成功と`treeStable===false`はstateを更新しない。baselineRecordedで、どのrunがstateを書いたか分かる）。生log.jsonlの行（行自体にschemaVersion印は無い。全行にversion、rewrite行にinvocationId、run/none行にinvocationId・harness・session・root、run行にtestedCommit・treeHash・treeId（content tree id; equals commit^{tree}; null when unknown）・treeStable・establish・baselineRecorded）→端末ではドリリーのcollector(collect.py/sanitize.mjs)が端末の生logを読み匿名化exportを作り（schemaVersion 3はこのexportの印）、コンテナでは集計が生logを直接読む→集計側のpairing（同host・同repo・同adapter・同版・同treeId/treeHash・両方treeStable=true・S=subset成功→後のF=full の組。n<30は「未評価」とn件を出す）。phase0はRTK中継＋影の判断/log、post補助はreadRecentからidを照合。生log→（端末はcollector、コンテナは直接）→評価報告。state.jsonは集計もcollectorも読まない。通常実行は作業コピー/backupを作らない。

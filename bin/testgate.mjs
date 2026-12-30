@@ -14,7 +14,7 @@ import { genericCounts } from '../lib/counts.mjs'
 import { loadAdapters, findAdapter } from '../lib/adapters.mjs'
 import { decide } from '../lib/gate.mjs'
 import { execCapture, trimForModel } from '../lib/run.mjs'
-import { recordFullPass, repoRoot, testedState } from '../lib/git.mjs'
+import { entryKey, recordFullPass, repoRoot, testedState } from '../lib/git.mjs'
 import { buildRunCommand, hookOutput } from '../lib/rewrite.mjs'
 import { rewriteCompound } from '../lib/compound.mjs'
 import { analyze } from '../lib/analyze.mjs'
@@ -220,6 +220,7 @@ async function runGate(args) {
   let invocationId
   let harness = null
   let session = null
+  let envNames = []
   let i = 0
   while (i < args.length && args[i] !== '--') {
     if (args[i] === '--cwd') { cwd = resolve(args[i + 1]); i += 2 }  // アダプタは絶対パスの cwd を前提にする（相対だと依存の解決が空振りして none になった）
@@ -228,12 +229,13 @@ async function runGate(args) {
     else if (args[i] === '--invocation-id') { invocationId = args[i + 1]; i += 2 }
     else if (args[i] === '--harness') { harness = args[i + 1] ?? null; i += 2 }
     else if (args[i] === '--session') { session = args[i + 1] ?? null; i += 2 }
+    else if (args[i] === '--env-names') { envNames = args[i + 1]?.split(',') ?? []; i += 2 }
     else i++
   }
   const argv = args.slice(i + 1)
   if (!argv.length) { console.error('usage: testgate run [--cwd DIR] [--base REF] -- <command...>'); return 2 }
   const adapters = await loadAdapters()
-  const d = await decide({ argv, cwd, env: process.env, adapters, compound: false, selectTimeoutMs: Number(process.env.TESTGATE_SELECT_TIMEOUT_MS || 30000), baseRef })
+  const d = await decide({ argv, cwd, env: process.env, adapters, compound: false, selectTimeoutMs: Number(process.env.TESTGATE_SELECT_TIMEOUT_MS || 30000), baseRef, envNames })
   if (!d && originalShell !== undefined) {
     // cd等が実行された後のcwdでアダプタが無ければ、元の単純コマンドを実行する。
     // globも元のシェルに展開させる。対応外のテストを成功扱いして飛ばさない。
@@ -269,7 +271,7 @@ async function runGate(args) {
   const after = testedState(cwd)
   const tested = testedFields(before, after)
   // treeStable が null（未追跡2000件/64MB超や git 失敗）の置き場で基準が永遠に作られないのを防ぐため、実行中に変わった false だけ止める。
-  const baselineRecorded = ok && d.mode === 'full' && d.root && tested.treeStable !== false ? recordFullPass(d.root, process.env) : false
+  const baselineRecorded = ok && d.mode === 'full' && d.root && tested.treeStable !== false ? recordFullPass(d.root, d.entry ?? entryKey(cwd, argv, envNames), process.env) : false
   await appendLog({ phase: 1, event: 'run', invocationId, harness, session, cwd, root: d.root ?? repoRoot(cwd), command: argv.join(' '), ran: d.argv.join(' '), adapter: d.adapter, mode: d.mode, reason: d.reason, base: d.base, changedCount: d.changedCount, status: res.status, timedOut: res.timedOut, durationMs: res.durationMs, passed: parsed.passed, failed: parsed.failed, skipped: parsed.skipped, errors: parsed.errors, ...tested, establish: d.establish === true, baselineRecorded })
   if (originalShell !== undefined) {
     if (res.timedOut) process.stderr.write(`testgate: 全部流しが ${limitMs / 1000} 秒を超えたので止めた。\n`)

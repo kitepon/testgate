@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { writeFileSync, mkdirSync, rmSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
-import { changedFiles, recordFullPass, lastFullPass, testedState } from '../lib/git.mjs'
+import { changedFiles, recordFullPass, lastFullPass, lastEntryPass, testedState } from '../lib/git.mjs'
 import { extractCommand } from '../lib/harness.mjs'
 import { tmp } from './tmp.mjs'
 
@@ -109,8 +109,11 @@ test('recordFullPass: 一時ファイル経由で state.json を更新し、他�
   const dir2 = stateRepo()
   const out = tmp('tg-state-out-')
   const env = { TESTGATE_LOG: join(out, 'log.jsonl') }
-  assert.equal(recordFullPass(dir1, env), true)
-  assert.equal(recordFullPass(dir2, env), true)
+  assert.equal(recordFullPass(dir1, 'k1', env), true)
+  assert.equal(recordFullPass(dir2, 'k2', env), true)
+  assert.equal(recordFullPass(dir2, null, env), false)
+  assert.match(lastEntryPass(dir1, 'k1', env), /^[0-9a-f]{40}$/)
+  assert.equal(lastEntryPass(dir1, 'k2', env), null)
   assert.match(lastFullPass(dir1, env), /^[0-9a-f]{40}$/)
   assert.match(lastFullPass(dir2, env), /^[0-9a-f]{40}$/)
   assert.deepEqual(readdirSync(out).filter(f => f.includes('.tmp.')), [])
