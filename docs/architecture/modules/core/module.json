@@ -2,7 +2,7 @@
   "title": "Testgate core (hook, gate, run, log)",
   "owner": "シラツル",
   "botId": "bot-38094207",
-  "scope": "hook入口、判定(analyze/shell/compound/rewrite)、gate decide(外部--base/TESTGATE_BASE対応)、run(--cwd/--base/--original-shell/--invocation-id/--harness/--session)、log/git(version、invocationId、harness/session/root、treeId: content tree id; equals commit^{tree}; null when unknown)、adapter呼出し、停止中のprune。baseline state.json(lastFullPass)はcoreだけが読み書きする内部状態で外部の読者は無い。設計・版採用・契約受入。",
+  "scope": "hook入口、判定(analyze/shell/compound/rewrite)、gate decide(外部--base/TESTGATE_BASE対応)、run(--cwd/--base/--original-shell/--invocation-id/--harness/--session)、log/git(version、invocationId、harness/session/root、treeId: content tree id; equals commit^{tree}; null when unknown)、adapter呼出し、停止中のprune。baseline state.json(lastFullPassByEntry: root×入口key)はcoreだけが読み書きする内部状態で外部の読者は無い。設計・版採用・契約受入。",
   "external": false,
   "provides": [
     "registration entry v1: node <R>/current/bin/testgate.mjs hook <H>",
