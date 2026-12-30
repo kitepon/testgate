@@ -8,7 +8,6 @@ import { readFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { resolve } from 'node:path'
 import { extractCommand, HARNESSES } from '../lib/harness.mjs'
-import { splitWords } from '../lib/shell-words.mjs'
 import { appendLog, readRecent } from '../lib/log.mjs'
 import { genericCounts } from '../lib/counts.mjs'
 import { loadAdapters, findAdapter } from '../lib/adapters.mjs'
@@ -16,7 +15,7 @@ import { decide } from '../lib/gate.mjs'
 import { execCapture, trimForModel } from '../lib/run.mjs'
 import { entryKey, recordFullPass, repoRoot, testedState } from '../lib/git.mjs'
 import { buildRunCommand, hookOutput } from '../lib/rewrite.mjs'
-import { rewriteCompound } from '../lib/compound.mjs'
+import { rewriteCompound, singleCommand } from '../lib/compound.mjs'
 import { analyze } from '../lib/analyze.mjs'
 import { fallbackArgv, shellPlan } from '../lib/shell.mjs'
 import { verifyTreeEvidence } from '../lib/pr-evidence.mjs'
@@ -148,16 +147,18 @@ async function gatePhase1(harness, raw) {
     return out
   }
   if (!r?.runner || r.compound) return null
-  const words = splitWords(command).words
   const shell = plan.single
   if (!shell) return null
+  const single = singleCommand(command, shell)
+  if (!single) return null
+  const { words, argv, originalShell } = single
   try {
     const adapters = await loadAdapters()
-    const adapter = findAdapter(adapters, r.argv, { cwd: cwd ?? process.cwd(), env: process.env })
+    const adapter = findAdapter(adapters, argv, { cwd: cwd ?? process.cwd(), env: process.env })
     if (!adapter) return null
     const invocationId = randomUUID()
     // codex の unified exec は workdir を hook に渡さないので --cwd を付けない（run は実行時の cwd = workdir で動く）
-    const ran = buildRunCommand({ words, argv: r.argv, cwd: inheritCwd ? null : cwd, shell, invocationId, harness, session })
+    const ran = buildRunCommand({ words, argv, cwd: inheritCwd ? null : cwd, shell, originalShell, invocationId, harness, session })
     if (!ran) return null
     const out = hookOutput(harness, event, ran)
     if (!out) return null
