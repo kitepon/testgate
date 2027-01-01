@@ -42,6 +42,8 @@ hostname や `/.dockerenv` は使わない。端末・CI の runner・第三者�
 
 Ratchet の「GitHub がジョブを起動しない時の手元 CI」は、PR head で `TESTGATE_FULL=1 TESTGATE_FULL_LIMIT_SEC=1500 npm test` を通す。上限を付けないと、全体約9分が既定180秒で止まる。`verify-tree` の意味は変えない。
 
+文言はギルティ（Ratchet）と合意済み。Ratchet の `[pr-merge-green-ci]` は全リポジトリ共通なので汎用の形（`testgate run -- <全テスト>`、拒否されたらその文が示す `TESTGATE_FULL` の形）に直す。この直しが入ってから、BellTeam の `ciFirst` 宣言を入れる。
+
 ## 状態と出口
 
 ```mermaid
