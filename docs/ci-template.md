@@ -116,6 +116,10 @@ const r = spawnSync(cmd[0], cmd.slice(1), { stdio: 'inherit' })
 process.exit(r.status ?? 1)
 ```
 
+## 共有サーバーでは全体試験を CI で流す（任意）
+
+`package.json` に `"testgate": { "ciFirst": ["<全体の入口の語>"] }` を置くと、目印のあるサーバーでは `testgate run` がその全体試験を流さず下書き PR を案内する。CI と端末は変わらない。条件は [ci-first.md](ci-first.md)。
+
 ## PR無し中間リモートブランチの自動回収（`push: main` 独立ジョブ）
 
 中間工程を「作業ブランチ＋SHA」で合流役へ渡して `cherry-pick` / `squash merge` すると、PR が無いため `delete_branch_on_merge` でも `git branch -r --merged` でも消えず `origin` に残る。注意力頼みを排すため、PR ジョブの `contents: read` 最小権限を汚さない **独立ジョブ** として `push: branches: [main]` 時のみ次を走らせる：

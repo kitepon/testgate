@@ -86,6 +86,6 @@ npm test
 
 ## 段階1の入口
 
-- `testgate run [--cwd DIR] -- <command...>`: アダプタで選んだコマンドを関所が実行し、生出力から件数を読み、合計行を落として返す。全部流しは `TESTGATE_FULL=1` の時だけで、`TESTGATE_FULL_LIMIT_SEC`（既定 180）を超えると止める。通った全部流しは「最後に全部通った commit」として記録し、次回の差分の基準になる。
+- `testgate run [--cwd DIR] -- <command...>`: アダプタで選んだコマンドを関所が実行し、生出力から件数を読み、合計行を落として返す。全部流しは `TESTGATE_FULL=1` の時だけで、`TESTGATE_FULL_LIMIT_SEC`（既定 180）を超えると止める。通った全部流しは「最後に全部通った commit」として記録し、次回の差分の基準になる。終了値は流したコマンドの値。3 は、目印のある共有サーバーで参加リポジトリの全体試験を流さなかった時（[docs/ci-first.md](docs/ci-first.md)）。
 - `testgate decide "<command>"`: 実行せずに判断だけ表示する（開発用）。
 - `testgate post <harness>`: 実行後の hook。同じ tool_use_id の事前記録と突き合わせて所要秒と大まかな件数を足す。

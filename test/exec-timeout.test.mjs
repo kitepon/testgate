@@ -39,6 +39,14 @@ test('shouldSkipTimeoutWrap excludes testgate, aiterm-wait, and leading timeout 
   assert.equal(shouldSkipTimeoutWrap('ssh macbook uptime'), false)
 })
 
+test('TESTGATE_FULL_LIMIT_SEC を指定した実行は、その手前で切らない', () => {
+  const sec = (cmd, env = {}) => wrapAntigravityTimeout(cmd, { env: { BELLTEAM_BOT_ID: 'b', ...env }, binPath: '/tg', platform: 'linux' }).match(/exec-timeout (\d+)/)[1]
+  assert.equal(sec('TESTGATE_FULL=1 TESTGATE_FULL_LIMIT_SEC=1500 npm test'), '1530')
+  assert.equal(sec('npm test', { TESTGATE_FULL_LIMIT_SEC: '600' }), '630')
+  assert.equal(sec('npm test', { TESTGATE_FULL_LIMIT_SEC: '60' }), '180')
+  assert.equal(sec('TESTGATE_FULL_LIMIT_SEC=1500 npm test', { TESTGATE_CMD_TIMEOUT_SEC: '900' }), '900')
+})
+
 test('hook antigravity wraps only when BELLTEAM_BOT_ID is set and preserves non-bot passthrough', () => {
   const input = JSON.stringify({ toolCall: { name: 'run_command', args: { CommandLine: 'echo hello-agy' } } })
 
