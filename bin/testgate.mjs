@@ -20,6 +20,7 @@ import { analyze } from '../lib/analyze.mjs'
 import { fallbackArgv, shellPlan } from '../lib/shell.mjs'
 import { verifyTreeEvidence } from '../lib/pr-evidence.mjs'
 import { execTimeout } from '../lib/exec-timeout.mjs'
+import { CI_FIRST_MESSAGE, ciFirstStops } from '../lib/ci-first.mjs'
 import { checkMacScope, formatRejection, parseCheckMacScopeArgs } from '../lib/mac-scope.mjs'
 
 const [, , sub, harness, ...rest] = process.argv
@@ -258,6 +259,12 @@ async function runGate(args) {
     if (originalShell !== undefined) process.stderr.write(message + '\n')
     else console.log(message)
     return 0
+  }
+  const root = d.root ?? repoRoot(cwd)
+  if (ciFirstStops({ argv, cwd, root, env: process.env })) {
+    await appendLog({ phase: 1, event: 'refused', invocationId, harness, session, cwd, root, command: argv.join(' '), adapter: d.adapter, mode: d.mode, reason: 'ci-first', changedCount: d.changedCount })
+    process.stderr.write(CI_FIRST_MESSAGE + '\n')
+    return 3
   }
   // 時間上限は、意図した全部流し（TESTGATE_FULL=1、アダプタが選んだ full）だけ。基準作りの full と、アダプタが判断できなかった passthrough には掛けない
   const limitMs = (d.mode === 'full' && !d.establish) ? (Number(process.env.TESTGATE_FULL_LIMIT_SEC || 180) * 1000) : 0
