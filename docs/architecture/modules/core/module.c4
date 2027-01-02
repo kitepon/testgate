@@ -1,7 +1,6 @@
 model {
   core = module 'Testgate core (hook, gate, run, log)' {
     description 'CLI hook entry, command analysis and rewrite, selection gate, runner execution, logging, PR tree evidence, macOS CI intake gate, antigravity exec-timeout, and stopped prune host.'
-    metadata { stateless 'Temporary bootstrap marker before adding lib/baseline.machine.json in this branch.' }
 
     p_hook = port 'registration entry v1: node <R>/current/bin/testgate.mjs hook <H>' {
       metadata { entry 'bin/testgate.mjs' }

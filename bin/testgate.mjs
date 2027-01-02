@@ -13,7 +13,7 @@ import { genericCounts } from '../lib/counts.mjs'
 import { loadAdapters, findAdapter } from '../lib/adapters.mjs'
 import { decide } from '../lib/gate.mjs'
 import { execCapture, trimForModel } from '../lib/run.mjs'
-import { entryKey, recordFullPass, repoRoot, testedState } from '../lib/git.mjs'
+import { entryKey, nextBaselineState, recordFullPass, repoRoot, testedState } from '../lib/git.mjs'
 import { buildRunCommand, hookOutput } from '../lib/rewrite.mjs'
 import { rewriteCompound, singleCommand } from '../lib/compound.mjs'
 import { analyze } from '../lib/analyze.mjs'
@@ -279,7 +279,11 @@ async function runGate(args) {
   const after = testedState(cwd)
   const tested = testedFields(before, after)
   // treeStable が null（未追跡2000件/64MB超や git 失敗）の置き場で基準が永遠に作られないのを防ぐため、実行中に変わった false だけ止める。
-  const baselineRecorded = ok && d.mode === 'full' && d.root && tested.treeStable !== false ? recordFullPass(d.root, d.entry ?? entryKey(cwd, argv, envNames), process.env) : false
+  const baselineEvent = d.mode === 'passthrough' ? 'PASSTHROUGH'
+    : (ok && d.mode === 'full' && tested.treeStable !== false) ? 'FULL_PASS_STABLE'
+      : 'RUN_FAILED_OR_UNSTABLE'
+  const shouldRecord = baselineEvent === 'FULL_PASS_STABLE' && nextBaselineState('unestablished', baselineEvent) === 'established' && Boolean(d.root)
+  const baselineRecorded = shouldRecord ? recordFullPass(d.root, d.entry ?? entryKey(cwd, argv, envNames), process.env) : false
   await appendLog({ phase: 1, event: 'run', invocationId, harness, session, cwd, root: d.root ?? repoRoot(cwd), command: argv.join(' '), ran: d.argv.join(' '), adapter: d.adapter, mode: d.mode, reason: d.reason, base: d.base, changedCount: d.changedCount, status: res.status, timedOut: res.timedOut, durationMs: res.durationMs, passed: parsed.passed, failed: parsed.failed, skipped: parsed.skipped, errors: parsed.errors, ...tested, establish: d.establish === true, baselineRecorded })
   if (originalShell !== undefined) {
     if (res.timedOut) process.stderr.write(`testgate: 全部流しが ${limitMs / 1000} 秒を超えたので止めた。\n`)

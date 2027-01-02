@@ -13,43 +13,24 @@
 
 ---
 
-## 1. End-to-End Architecture & Data-Flow Diagram
+## 1. End-to-End Architecture & Data-Flow
 
-```mermaid
-flowchart TD
-  EV["GitHub Event (pull_request / push / schedule / workflow_dispatch)"] --> OWN["Job: ownership (ubuntu-latest, Required Status Check on public repos)"]
-  EV --> CL["Job: classify (ubuntu-latest or linux-workstation, Required Status Check)"]
+`testgate check-mac-scope` の内部フローは `diagrams show core_check_mac_scope_flow`（正本: `docs/architecture/modules/core/module.c4`）。呼び出し側リポジトリの GitHub Actions 構成は次のとおり:
 
-  OWN --> OWN_CHK["Scan all .github/workflows/*.yml: verify classify invokes check-mac-scope and no ungated macos-native jobs exist"]
-
-  subgraph INTAKE["CI Intake Layer (runs BEFORE Linux/Windows/Mac)"]
-    CL --> PLAN["Step 1: plan (product_change, environments, prior_full)"]
-    PLAN -->|product_change=false| DOCS["Run docs check only -> skip full CI"]
-    PLAN -->|product_change=true & no macos-native| OUT_NOMAC["Emit mac_scope_verified=false (not needed)"]
-    PLAN -->|product_change=true & macos-native requested| FETCH["Fetch pinned 40-char SHA kitepon/testgate into runner.temp/testgate (no npm ci)"]
-    FETCH --> CHECK["Step 2: testgate check-mac-scope (step budget <= 5s, static check + workflow binding check)"]
-    CHECK -->|REJECT exit 1| FAIL["Emit ::error:: annotations + self-service fix guide -> FAIL classify"]
-    CHECK -->|PASS exit 0| OUT_OK["Emit mac_scope_verified=true, mac_mode, mac_scope_json"]
-  end
-
-  OUT_NOMAC --> LINUX["Job: linux (needs: classify, linux-workstation: full or diff-scoped suite)"]
-  OUT_NOMAC --> WIN["Job: windows (needs: classify, windows-native: independent)"]
-  OUT_OK --> LINUX
-  OUT_OK --> WIN
-
-  LINUX -->|success| MAC["Job: macos (needs: [classify, linux], macos-native: reads .testgate-mac.json / PRODUCT_CI_MAC_SCOPE_JSON as single source of truth)"]
-  LINUX -->|failure / cancelled| MAC_SKIP["Job: macos SKIPPED (MacBook Air never scheduled)"]
-  LINUX -->|skipped & workflow_dispatch env=macos-native OR prior_full has linux-workstation| MAC
-
-  DOCS --> GATE["Job: gate (needs: [classify, linux, windows, macos], if: always(), Required Status Check)"]
-  FAIL --> GATE
-  LINUX --> GATE
-  WIN --> GATE
-  MAC --> GATE
-  MAC_SKIP --> GATE
-  OWN_CHK --> BP["Branch Protection on main (public repos require ownership + full / classify + full / gate)"]
-  GATE --> BP
-```
+1. **GitHub Event (`pull_request` / `push` / `schedule` / `workflow_dispatch`)** starts two intake jobs in parallel:
+   - **`ownership`** (`ubuntu-latest`, Required Status Check on public repos): scans all `.github/workflows/*.yml` to verify `classify` invokes `check-mac-scope` and no ungated `macos-native` jobs exist.
+   - **`classify`** (`ubuntu-latest` or `linux-workstation`, Required Status Check) runs BEFORE Linux/Windows/Mac:
+     - Step 1 (`plan`): determines `product_change`, `environments`, `prior_full`.
+       - `product_change=false`: run docs check only and skip full CI -> `gate`.
+       - `product_change=true` & no `macos-native`: emit `mac_scope_verified=false` -> `linux` and `windows`.
+       - `product_change=true` & `macos-native` requested: fetch pinned 40-char SHA `kitepon/testgate` into `runner.temp/testgate` (no `npm ci`), then Step 2 runs `testgate check-mac-scope` (step budget `<= 5s`, static check + workflow binding check).
+         - REJECT (exit `1`): emit `::error::` annotations + self-service fix guide -> FAIL `classify` -> `gate`.
+         - PASS (exit `0`): emit `mac_scope_verified=true`, `mac_mode`, `mac_scope_json` -> `linux` and `windows`.
+2. **`linux`** (`needs: classify`, `linux-workstation`: full or diff-scoped suite) and **`windows`** (`needs: classify`, `windows-native`: independent).
+3. **`macos`** (`needs: [classify, linux]`, `macos-native`: reads `.testgate-mac.json` / `PRODUCT_CI_MAC_SCOPE_JSON` as single source of truth):
+   - Runs when `linux` succeeds, OR when `linux` is skipped and `workflow_dispatch(environment=macos-native)` or `prior_full` already covers `linux-workstation`.
+   - SKIPPED when `linux` fails or is cancelled (MacBook Air never scheduled).
+4. **`gate`** (`needs: [classify, linux, windows, macos]`, `if: always()`, Required Status Check) and **`ownership`** feed **Branch Protection on `main`** (public repos require `ownership` + `full / classify` + `full / gate`).
 
 ### Key Properties
 - **Fast fail (step budget `<= 5s`)**: Invalid, unbound, or Linux-duplicate macOS test lists fail in `classify` before `linux`, `windows`, or `macos` ever start (zero wasted Linux or Mac runner minutes; zero Linux re-run loop).
@@ -224,25 +205,25 @@ When `check-mac-scope` rejects (exit `1`), stderr emits both `::error::` annotat
 
 ---
 
-## 6. State Transition Table (`state x event -> next state`)
+## 6. Stateless Workflow Rules
 
-Stateless per workflow run (zero persistent state on runners; restart/re-run begins at `IDLE`).
+Stateless per workflow run (zero persistent state on runners; restart/re-run begins fresh at intake).
 
-| Current State | Event | Next State | Action / Effect |
-| --- | --- | --- | --- |
-| `IDLE` | PR / push / schedule / dispatch | `INTAKE_CLASSIFY` | Start `classify` (`ubuntu-latest` or `linux-workstation`) and `ownership` (`ubuntu-latest`) |
-| `INTAKE_CLASSIFY` | `product_change == false` (docs-only) | `DOCS_ONLY_PASS` | Run docs check; skip `linux`, `windows`, `macos` |
-| `INTAKE_CLASSIFY` | `macos-native` not in `environments` | `LINUX_AND_WIN_RUNNING` | Skip `check-mac-scope`; start `linux` and/or `windows` |
-| `INTAKE_CLASSIFY` | `check-mac-scope` exit `1` | `INTAKE_REJECTED` | Emit `::error::` + fix guide; `linux`, `windows`, `macos` NEVER start |
-| `INTAKE_CLASSIFY` | `check-mac-scope` exit `0` (or budget warning) | `LINUX_AND_WIN_RUNNING` | Export `mac_scope_verified=true`, `mac_mode`, `mac_scope_json`; start `linux` + `windows` |
-| `INTAKE_CLASSIFY` | `workflow_dispatch(environment=macos-native)` & check exit `0` | `MAC_RUNNING` | `linux` skipped; `macos` `if: always() && ...` runs `mac_scope_json` (or `PRODUCT_CI_MACOS_FULL=1`) |
-| `INTAKE_REJECTED` | Fix `.testgate-mac.json` / workflow & push | `INTAKE_CLASSIFY` | **Self-exit**: re-evaluates in `<= 5s` |
-| `INTAKE_REJECTED` | `workflow_dispatch(macos_full=true)` (when `mode != "none"`) | `INTAKE_CLASSIFY` | **Self-exit**: passes via `--override-full` |
-| `LINUX_AND_WIN_RUNNING` | `linux` fails or cancelled | `MAC_SKIPPED` | `macos` skipped; MacBook Air never scheduled; `windows` finishes independently |
-| `LINUX_AND_WIN_RUNNING` | `linux` succeeds (or skipped via `prior_full`) | `MAC_RUNNING` | Start `macos` on `macos-native` reading `.testgate-mac.json` / `PRODUCT_CI_MAC_SCOPE_JSON` |
-| `MAC_RUNNING` | `macos` succeeds (and `linux` + `windows` ok) | `GATE_PASS` | `gate` exits `0` |
-| `MAC_RUNNING` | `macos` fails / times out / cancelled | `GATE_FAIL` | `gate` exits `2` |
-| `ANY` (Bypass attempt) | PR removes `check-mac-scope` or `gate` | `MERGE_BLOCKED` | Public repos: `ownership` fails workflow scan + branch protection (`ownership`, `full / classify`, `full / gate`) blocks merge |
+| When | What happens |
+| --- | --- |
+| PR / push / schedule / dispatch arrives | Start `classify` (`ubuntu-latest` or `linux-workstation`) and `ownership` (`ubuntu-latest`) |
+| `classify`: `product_change == false` (docs-only) | Run docs check; skip `linux`, `windows`, `macos` |
+| `classify`: `macos-native` not in `environments` | Skip `check-mac-scope`; start `linux` and/or `windows` |
+| `classify`: `check-mac-scope` exits `1` | Emit `::error::` + fix guide; `linux`, `windows`, `macos` NEVER start |
+| `classify`: `check-mac-scope` exits `0` (or budget warning) | Export `mac_scope_verified=true`, `mac_mode`, `mac_scope_json`; start `linux` + `windows` |
+| `classify`: `workflow_dispatch(environment=macos-native)` and check exits `0` | `linux` skipped; `macos` `if: always() && ...` runs `mac_scope_json` (or `PRODUCT_CI_MACOS_FULL=1`) |
+| Rejected intake: fix `.testgate-mac.json` / workflow & push | **Self-exit**: re-evaluates in `<= 5s` |
+| Rejected intake: `workflow_dispatch(macos_full=true)` (when `mode != "none"`) | **Self-exit**: passes via `--override-full` |
+| Running: `linux` fails or cancelled | `macos` skipped; MacBook Air never scheduled; `windows` finishes independently |
+| Running: `linux` succeeds (or skipped via `prior_full`) | Start `macos` on `macos-native` reading `.testgate-mac.json` / `PRODUCT_CI_MAC_SCOPE_JSON` |
+| `macos` succeeds (and `linux` + `windows` ok) | `gate` exits `0` |
+| `macos` fails / times out / cancelled | `gate` exits `2` |
+| Bypass attempt: PR removes `check-mac-scope` or `gate` | Public repos: `ownership` fails workflow scan + branch protection (`ownership`, `full / classify`, `full / gate`) blocks merge |
 
 ---
 
