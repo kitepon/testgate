@@ -1,0 +1,10 @@
+model {
+  container-registration = external 'BellTeam container hook registration' {
+    description 'BellTeam container harness hook registration (rtk-hooks.mjs); integrated by Trony.'
+  }
+
+  container-registration -[wire]-> rtk.p_harness_entries 'read harness entries'
+  container-registration -[wire]-> core.p_hook 'PreToolUse hook' {
+    metadata { callee 'bin/testgate.mjs' }
+  }
+}

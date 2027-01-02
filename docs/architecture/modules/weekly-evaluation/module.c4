@@ -1,0 +1,10 @@
+model {
+  weekly-evaluation = external 'Weekly evaluation scripts (outside this repo)' {
+    description 'Weekly aggregation and pairing reading container raw log.jsonl and sanitized terminal exports; never reads state.json.'
+  }
+
+  weekly-evaluation -[wire]-> core.p_log 'read container log.jsonl' {
+    metadata { callee 'lib/log.mjs#appendLog' }
+  }
+  weekly-evaluation -[wire]-> terminal-install.p_export 'read sanitized export'
+}
