@@ -86,6 +86,31 @@ model {
   core.prune -[calls]-> core.hook_rewrite
   core.git_state -[calls]-> core.hook_rewrite
 
+  core.gate_runner -[injected]-> adapter-javascript.p_adapter {
+    metadata { caller 'lib/adapters.mjs#loadAdapters' callee 'adapters/javascript/adapter.mjs#select' }
+  }
+  core.gate_runner -[injected]-> adapter-pytest.p_adapter {
+    metadata { caller 'lib/adapters.mjs#loadAdapters' callee 'adapters/pytest/adapter.mjs#select' }
+  }
+  core.gate_runner -[injected]-> adapter-rustgo.p_adapter {
+    metadata { caller 'lib/adapters.mjs#loadAdapters' callee 'adapters/rustgo/adapter.mjs#select' }
+  }
+  core.gate_runner -[injected]-> adapter-dotnet.p_adapter {
+    metadata { caller 'lib/adapters.mjs#loadAdapters' callee 'adapters/dotnet/adapter.mjs#select' }
+  }
+  core.gate_runner -[injected]-> adapter-appleandroid.p_adapter {
+    metadata { caller 'lib/adapters.mjs#loadAdapters' callee 'adapters/appleandroid/adapter.mjs#select' }
+  }
+  core.prune -[injected]-> adapter-pytest.p_prune {
+    metadata { caller 'lib/prune/index.mjs#resolvePruneAdapter' callee 'adapters/pytest/prune.mjs#prune' }
+  }
+  core.prune -[injected]-> adapter-rustgo.p_prune {
+    metadata { caller 'lib/prune/index.mjs#resolvePruneAdapter' callee 'adapters/rustgo/prune.mjs#prune' }
+  }
+  core.prune -[injected]-> adapter-dotnet.p_prune {
+    metadata { caller 'lib/prune/index.mjs#resolvePruneAdapter' callee 'adapters/dotnet/prune.mjs#prune' }
+  }
+
   core.hook_rewrite -[wire]-> rtk.p_hook 'rtk hook / rtk rewrite' {
     metadata { caller 'lib/rtk-hook.mjs#relayToRtk' }
   }
