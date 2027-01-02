@@ -1,0 +1,213 @@
+model {
+  core = module 'Testgate core (hook, gate, run, log)' {
+    description 'CLI hook entry, command analysis and rewrite, selection gate, runner execution, logging, PR tree evidence, macOS CI intake gate, antigravity exec-timeout, and stopped prune host.'
+
+    p_hook = port 'registration entry v1: node <R>/current/bin/testgate.mjs hook <H>' {
+      metadata { entry 'bin/testgate.mjs' }
+    }
+    p_run = port 'run' {
+      metadata { entry 'bin/testgate.mjs' }
+    }
+    p_verify_tree = port 'verify-tree' {
+      metadata { entry 'lib/pr-evidence.mjs#verifyTreeEvidence' }
+    }
+    p_check_mac_scope = port 'check-mac-scope' {
+      metadata { entry 'lib/mac-scope.mjs#checkMacScope' }
+    }
+    p_exec_timeout = port 'exec-timeout' {
+      metadata { entry 'lib/exec-timeout.mjs#execTimeout' }
+    }
+    p_log = port 'raw log.jsonl rows' {
+      metadata { entry 'lib/log.mjs#appendLog' }
+    }
+    p_adapters = port 'adapter loader' {
+      metadata { entry 'lib/adapters.mjs' }
+    }
+    p_test_helpers = port 'test-only helpers' {
+      metadata { entry ['lib/prune/candidates.mjs', 'lib/prune/index.mjs', 'lib/prune/tmp-root.mjs'] }
+    }
+
+    cli = part 'CLI entry' {
+      metadata { source 'bin/testgate.mjs' }
+    }
+    hook_rewrite = part 'Hook analysis, rewrite, RTK relay, timeout' {
+      metadata {
+        source [
+          'lib/harness.mjs',
+          'lib/analyze.mjs',
+          'lib/compound.mjs',
+          'lib/detect.mjs',
+          'lib/shell.mjs',
+          'lib/shell-words.mjs',
+          'lib/rewrite.mjs',
+          'lib/rtk-hook.mjs',
+          'lib/exec-timeout.mjs'
+        ]
+      }
+    }
+    gate_runner = part 'Selection gate and test runner' {
+      metadata {
+        source [
+          'lib/gate.mjs',
+          'lib/adapters.mjs',
+          'lib/ci-first.mjs',
+          'lib/run.mjs',
+          'lib/counts.mjs'
+        ]
+      }
+    }
+    git_state = part 'Git state, log, and PR tree evidence' {
+      metadata {
+        source [
+          'lib/git.mjs',
+          'lib/log.mjs',
+          'lib/pr-evidence.mjs'
+        ]
+      }
+    }
+    mac_scope = part 'macOS CI intake gate' {
+      metadata { source 'lib/mac-scope.mjs' }
+    }
+    prune = part 'Prune host (stopped stage 2)' {
+      metadata { source 'lib/prune/' }
+    }
+
+    log_file = store 'log.jsonl'
+    state_file = store 'state.json'
+  }
+
+  core.cli -[calls]-> core.hook_rewrite
+  core.cli -[calls]-> core.gate_runner
+  core.cli -[calls]-> core.git_state
+  core.cli -[calls]-> core.mac_scope
+  core.cli -[calls]-> core.prune
+  core.gate_runner -[calls]-> core.git_state
+  core.prune -[calls]-> core.git_state
+  core.prune -[calls]-> core.hook_rewrite
+  core.git_state -[calls]-> core.hook_rewrite
+
+  core.gate_runner -[injected]-> adapter-javascript.p_adapter {
+    metadata { caller 'lib/adapters.mjs#loadAdapters' callee 'adapters/javascript/adapter.mjs#select' }
+  }
+  core.gate_runner -[injected]-> adapter-pytest.p_adapter {
+    metadata { caller 'lib/adapters.mjs#loadAdapters' callee 'adapters/pytest/adapter.mjs#select' }
+  }
+  core.gate_runner -[injected]-> adapter-rustgo.p_adapter {
+    metadata { caller 'lib/adapters.mjs#loadAdapters' callee 'adapters/rustgo/adapter.mjs#select' }
+  }
+  core.gate_runner -[injected]-> adapter-dotnet.p_adapter {
+    metadata { caller 'lib/adapters.mjs#loadAdapters' callee 'adapters/dotnet/adapter.mjs#select' }
+  }
+  core.gate_runner -[injected]-> adapter-appleandroid.p_adapter {
+    metadata { caller 'lib/adapters.mjs#loadAdapters' callee 'adapters/appleandroid/adapter.mjs#select' }
+  }
+  core.prune -[injected]-> adapter-pytest.p_prune {
+    metadata { caller 'lib/prune/index.mjs#resolvePruneAdapter' callee 'adapters/pytest/prune.mjs#prune' }
+  }
+  core.prune -[injected]-> adapter-rustgo.p_prune {
+    metadata { caller 'lib/prune/index.mjs#resolvePruneAdapter' callee 'adapters/rustgo/prune.mjs#prune' }
+  }
+  core.prune -[injected]-> adapter-dotnet.p_prune {
+    metadata { caller 'lib/prune/index.mjs#resolvePruneAdapter' callee 'adapters/dotnet/prune.mjs#prune' }
+  }
+
+  core.hook_rewrite -[wire]-> rtk.p_hook 'rtk hook / rtk rewrite' {
+    metadata { caller 'lib/rtk-hook.mjs#relayToRtk' }
+  }
+  core.hook_rewrite -[wire]-> system.p_programs 'exec-timeout child process' {
+    metadata { caller 'lib/exec-timeout.mjs#execTimeout' }
+  }
+  core.gate_runner -[wire]-> system.p_programs 'test runner child process' {
+    metadata { caller 'lib/run.mjs#execCapture' }
+  }
+  core.git_state -[wire]-> system.p_programs 'git' {
+    metadata { caller 'lib/git.mjs#git' }
+  }
+  core.git_state -[wire]-> system.p_programs 'git rev-parse' {
+    metadata { caller 'lib/pr-evidence.mjs#resolveHeadTreeId' }
+  }
+  core.prune -[wire]-> system.p_programs 'stryker' {
+    metadata { caller 'lib/prune/index.mjs#runStryker' }
+  }
+  core.prune -[wire]-> system.p_programs 'npm install prune tools' {
+    metadata { caller 'lib/prune/tools.mjs#ensurePruneTools' }
+  }
+  core.prune -[wire]-> system.p_programs 'build and inject mutant' {
+    metadata { caller 'lib/prune/build-and-inject.mjs' }
+  }
+  core.prune -[wire]-> system.p_programs 'node --test under mutation' {
+    metadata { caller 'lib/prune/node-test-runner.mjs#NodeTestRunner.run' }
+  }
+
+  core.git_state -[reads]-> core.log_file {
+    metadata { caller 'lib/log.mjs#readRecent' }
+  }
+  core.git_state -[writes]-> core.log_file {
+    metadata { caller 'lib/log.mjs#appendLog' }
+  }
+  core.git_state -[reads]-> core.state_file {
+    metadata { caller 'lib/git.mjs#readState' }
+  }
+  core.git_state -[writes]-> core.state_file {
+    metadata { caller 'lib/git.mjs#recordFullPass' }
+  }
+}
+
+views {
+  view core_function of core {
+    title 'Testgate core'
+    include *, * -> core, core -> *
+  }
+
+  dynamic view core_hook_flow {
+    title 'Hook rewrite and RTK fallback'
+    container-registration -> core.p_hook 'PreToolUse event JSON'
+    core.cli -> core.hook_rewrite 'extract, analyze, shellPlan, rewrite'
+    core.cli -> core.git_state 'append rewrite or observe row'
+    core.git_state -> core.log_file 'append row'
+    core.hook_rewrite -> rtk.p_hook 'relay unmatched command'
+    core.hook_rewrite <- rtk.p_hook 'rewritten or passthrough output'
+  }
+
+  dynamic view core_run_flow {
+    title 'Run selection gate and baseline recording'
+    core.cli -> core.gate_runner 'decide and run argv'
+    core.gate_runner -> core.git_state 'changedFiles and last baseline'
+    core.git_state -> core.state_file 'read lastFullPassByEntry'
+    core.gate_runner -> system.p_programs 'spawn selected test runner'
+    core.gate_runner <- system.p_programs 'status, output, duration'
+    core.cli -> core.git_state 'recordFullPass and appendLog'
+    core.git_state -> core.state_file 'write updated baseline'
+    core.git_state -> core.log_file 'append run or none row'
+  }
+
+  dynamic view core_verify_tree_flow {
+    title 'PR tree evidence check'
+    core.cli -> core.git_state 'verifyTreeEvidence'
+    core.git_state -> system.p_programs 'git rev-parse HEAD^{tree}'
+    core.git_state -> core.log_file 'scan recent rows'
+    core.cli <- core.git_state 'ok/reason JSON'
+  }
+
+  dynamic view core_check_mac_scope_flow {
+    title 'macOS CI intake gate check'
+    core.cli -> core.mac_scope 'checkMacScope'
+    core.cli <- core.mac_scope 'JSON result and annotations'
+  }
+
+  dynamic view core_exec_timeout_flow {
+    title 'Antigravity command timeout wrapper'
+    core.cli -> core.hook_rewrite 'execTimeout'
+    core.hook_rewrite -> system.p_programs 'spawn detached child tree'
+    core.hook_rewrite <- system.p_programs 'exit status or kill on timeout'
+  }
+
+  dynamic view core_ci_first_flow {
+    title 'CI-first refusal of whole-suite runs'
+    core.cli -> core.gate_runner 'decide argv'
+    core.cli <- core.gate_runner 'non-none mode'
+    core.cli -> core.gate_runner 'ciFirstStops check'
+    core.cli -> core.git_state 'append refused row (exit 3) when all 4 conditions match'
+    core.git_state -> core.log_file 'append refused row'
+  }
+}

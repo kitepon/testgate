@@ -1,0 +1,60 @@
+model {
+  adapter-rustgo = module 'Testgate Rust/Go adapter (cargo test, go test)' {
+    description 'Detects, selects affected crates/packages via cargo metadata and go list, parses and strips test output, and provides the stopped stage-2 prune adapter for Rust and Go.'
+    metadata {
+      stateless 'Each detect/select/parseOutput/stripCounts/prune invocation computes its result from the current command, repository files, and command output without retaining state across runs.'
+    }
+
+    p_adapter = port 'adapter contract v0.6: adapter-rustgo (detect, select, parseOutput, stripCounts)' {
+      metadata { entry 'adapters/rustgo/adapter.mjs' }
+    }
+    p_prune = port 'prune adapter contract: adapter-rustgo (stopped stage 2)' {
+      metadata { entry 'adapters/rustgo/prune.mjs' }
+    }
+
+    select_adapter = part 'Selection adapter (cargo test, go test)' {
+      metadata { source 'adapters/rustgo/adapter.mjs' }
+    }
+    prune_adapter = part 'Prune adapter (stopped stage 2)' {
+      metadata { source 'adapters/rustgo/prune.mjs' }
+    }
+    fixtures = part 'Test fixtures' {
+      metadata { source 'adapters/rustgo/fixtures/' }
+    }
+  }
+
+  adapter-rustgo.select_adapter -[wire]-> system.p_programs 'cargo metadata / go list' {
+    metadata { caller 'adapters/rustgo/adapter.mjs#makeRunner' }
+  }
+  adapter-rustgo.prune_adapter -[wire]-> system.p_programs 'cargo test / go test / go list' {
+    metadata { caller 'adapters/rustgo/prune.mjs#runCmd' }
+  }
+  adapter-rustgo.prune_adapter -[wire]-> system.p_programs 'git / go / cargo' {
+    metadata { caller 'adapters/rustgo/prune.mjs#sh' }
+  }
+  adapter-rustgo.prune_adapter -[wire]-> system.p_programs 'taskkill (win32 timeout)' {
+    metadata { caller 'adapters/rustgo/prune.mjs#killTree' }
+  }
+}
+
+views {
+  view adapter_rustgo_function of adapter-rustgo {
+    title 'Testgate Rust/Go adapter'
+    include *, * -> adapter-rustgo, adapter-rustgo -> *
+  }
+
+  dynamic view adapter_rustgo_select_flow {
+    title 'Rust/Go test selection via dependency graph'
+    adapter-rustgo.select_adapter -> system.p_programs 'run cargo metadata --offline or go list with GOPROXY=off'
+    adapter-rustgo.select_adapter <- system.p_programs 'dependency graph JSON or error'
+  }
+
+  dynamic view adapter_rustgo_prune_flow {
+    title 'Rust/Go mutation pruning flow (stopped stage 2)'
+    adapter-rustgo.prune_adapter -> system.p_programs 'inspect repository via git / go / cargo'
+    adapter-rustgo.prune_adapter <- system.p_programs 'source files and patterns'
+    adapter-rustgo.prune_adapter -> system.p_programs 'run preflight and mutant cargo test / go test'
+    adapter-rustgo.prune_adapter <- system.p_programs 'combined stdout/stderr and exit status'
+    adapter-rustgo.prune_adapter -> system.p_programs 'taskkill process tree on win32 timeout'
+  }
+}

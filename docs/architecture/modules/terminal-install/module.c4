@@ -1,0 +1,14 @@
+model {
+  terminal-install = external 'Terminal install and registration (rabbit, Mac, fox)' {
+    description 'Terminal distribution of current, harness hook registration (integrations/rtk/register.mjs), and sanitized terminal log export.'
+
+    p_export = port 'sanitized terminal export'
+  }
+
+  terminal-install -[wire]-> core.p_hook 'PreToolUse hook' {
+    metadata { callee 'bin/testgate.mjs' }
+  }
+  terminal-install -[wire]-> core.p_log 'read raw log.jsonl' {
+    metadata { callee 'lib/log.mjs#appendLog' }
+  }
+}

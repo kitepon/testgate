@@ -1,0 +1,8 @@
+model {
+  rtk = external 'RTK (hook relay and harness-entries publisher)' {
+    description 'External RTK product and hook publication contract; testgate holds no owned copy.'
+
+    p_hook = port 'rtk hook <H> / rtk rewrite'
+    p_harness_entries = port 'harness-entries.json'
+  }
+}

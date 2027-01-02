@@ -1,0 +1,39 @@
+model {
+  adapter-appleandroid = module 'Testgate Apple/Android adapter (swift, xcodebuild, gradle)' {
+    description 'Detects swift test, xcodebuild test, and gradle test invocations; selects affected Gradle modules read-only (with testLogging init script); parses runner output and strips count lines.'
+    metadata {
+      stateless 'Pure per-call functions; Gradle selection only reads settings/build files from disk and keeps no state between calls.'
+    }
+
+    p_adapter = port 'adapter contract v0.6 (detect, select, parseOutput, stripCounts)' {
+      metadata { entry 'adapters/appleandroid/adapter.mjs' }
+    }
+
+    adapter = part 'Adapter (detect, select, parseOutput, stripCounts)' {
+      metadata { source ['adapters/appleandroid/adapter.mjs', 'adapters/appleandroid/gradle-testlogging.init.gradle'] }
+    }
+
+    fixtures = part 'Test fixtures (sample Gradle and Swift projects)' {
+      metadata { source 'adapters/appleandroid/fixtures/' }
+    }
+
+    gradle_files = store 'Project settings.gradle(.kts) and build.gradle(.kts) (read-only)'
+  }
+
+  adapter-appleandroid.adapter -[reads]-> adapter-appleandroid.gradle_files {
+    metadata { caller 'adapters/appleandroid/adapter.mjs#selectGradle' }
+  }
+}
+
+views {
+  view adapter_appleandroid_function of adapter-appleandroid {
+    title 'Testgate Apple/Android adapter'
+    include *, * -> adapter-appleandroid, adapter-appleandroid -> *
+  }
+
+  dynamic view adapter_appleandroid_selection_flow {
+    title 'Apple/Android detection and selection flow'
+    adapter-appleandroid.adapter -> adapter-appleandroid.gradle_files 'read settings.gradle(.kts) and build.gradle(.kts) (skipped for narrowed, empty, doc-only, swift, xcodebuild, or gradle build)'
+    adapter-appleandroid.adapter <- adapter-appleandroid.gradle_files 'module graph and test source presence; returns passthrough, none, full, or subset :mod:test with -I gradle-testlogging.init.gradle'
+  }
+}

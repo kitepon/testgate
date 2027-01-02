@@ -22,10 +22,7 @@
 
 基準はリポジトリのrootと**入口key**の組ごとに一つ。入口key = `git rev-parse --show-prefix`・コマンド前に書かれた環境変数・利用者が書いたargvのhash（`lib/git.mjs entryKey`）。環境変数はhookの書換がコマンド前の代入の名前だけを`--env-names`で渡し（`TESTGATE_*`を除く）、runが自分の環境から値を読む。keyは sha256(JSON([prefix, 名前順の[名前,値], argv]))で、値はコマンド行への追加・log・stateに残さない。argvはadapterが絞った後の物（d.argv）ではなく元の物で、decideの読取とrunGateの記録が同じ関数で求める。生のargvはstateに残さない。ある入口の全部通過は、別の入口（`npm run test`と`npm run test:db`、別packageの`npm test`）の確認済みを意味しない。
 
-| 状態 ＼ 出来事 | 変更0件またはadapterがnone | 変更ありでsubset/full | full成功・treeStable!==false | 失敗・時間切れ・treeStable===false | passthrough |
-| --- | --- | --- | --- | --- | --- |
-| この入口の基準なし | full（establish）を流す | rootの最後の通過commit（無ければHEAD）との差分で選んだ分を流す | 基準あり(HEAD) | 基準なしのまま（次もestablish） | 変えない |
-| この入口の基準あり(commit) | none（流さない） | 基準commitとの差分で選んだ分を流す | 基準あり(HEAD) | 前の基準のまま | 変えない |
+状態遷移は実行コードが読む `lib/baseline.machine.json`（`diagrams show testgate-baseline`）を正本とする。
 
 - 外部base（`--base`/`TESTGATE_BASE`）指定時は基準を読まない（従来どおり）。
 - 再起動後もstate.jsonから同じ状態で続く。読めない・key無しは「基準なし」で、一度全部流せば自力で「基準あり」へ進む。同時書込みで記録が一つ失われても、結果は全部流しが一回増えるだけ。

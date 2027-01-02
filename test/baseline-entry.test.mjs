@@ -6,6 +6,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tmp } from './tmp.mjs'
+import { baselineState, nextBaselineState } from '../lib/git.mjs'
 
 const bin = fileURLToPath(new URL('../bin/testgate.mjs', import.meta.url))
 const adapters = fileURLToPath(new URL('./fixtures/mock-adapter', import.meta.url))
@@ -106,4 +107,18 @@ test('hook は前置きの環境変数の名前を --env-names で渡し、TESTG
     env: { ...env, TESTGATE_PHASE: '1', TESTGATE_ADAPTERS: fileURLToPath(new URL('./fixtures/hook-adapter', import.meta.url)) } })
   const command = JSON.parse(r.stdout).hookSpecificOutput.updatedInput.command
   assert.match(command, /^SUITE=db TESTGATE_FULL=1 .* --env-names SUITE -- npm test$/)
+})
+
+test('baselineState と nextBaselineState が lib/baseline.machine.json の遷移と一致する', () => {
+  const machine = JSON.parse(readFileSync(new URL('../lib/baseline.machine.json', import.meta.url), 'utf8'))
+  assert.equal(baselineState(null, null), machine.initial)
+  assert.equal(baselineState('abc', null), 'unestablished')
+  assert.equal(baselineState(null, 'abc'), 'unestablished')
+  assert.equal(baselineState('abc', 'abc'), 'established')
+  for (const [state, spec] of Object.entries(machine.states)) {
+    for (const [event, tr] of Object.entries(spec.on)) {
+      assert.equal(nextBaselineState(state, event), tr.target, `${state} + ${event}`)
+    }
+    assert.equal(nextBaselineState(state, 'UNKNOWN_EVENT'), state)
+  }
 })

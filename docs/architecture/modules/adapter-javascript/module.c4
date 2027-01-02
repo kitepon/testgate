@@ -1,0 +1,41 @@
+model {
+  adapter-javascript = module 'Testgate JavaScript adapter (Jest, Vitest, node --test)' {
+    description 'Detects Jest, Vitest, and node --test commands, selects subset/full/none/passthrough runs, and parses or strips runner output counts.'
+    metadata {
+      stateless 'Pure command selection and output parsing; reads repository files only during select and keeps no state between calls.'
+    }
+
+    p_adapter = port 'adapter contract v0.6 (detect, select, parseOutput, stripCounts)' {
+      metadata { entry 'adapters/javascript/adapter.mjs' }
+    }
+
+    adapter = part 'Adapter (detect, select, parseOutput, stripCounts)' {
+      metadata { source 'adapters/javascript/adapter.mjs' }
+    }
+
+    fixtures = part 'Fixture scripts (capture outputs, verify runners)' {
+      metadata { source 'adapters/javascript/fixtures/' }
+    }
+  }
+
+  adapter-javascript.fixtures -[calls]-> adapter-javascript.adapter
+  adapter-javascript.fixtures -[wire]-> system.p_programs 'jest / vitest / node / rtk' {
+    metadata { caller 'adapters/javascript/fixtures/capture-outputs.mjs' }
+  }
+  adapter-javascript.fixtures -[wire]-> system.p_programs 'git / jest / vitest / node' {
+    metadata { caller 'adapters/javascript/fixtures/verify-runners.mjs#git' }
+  }
+}
+
+views {
+  view adapter_javascript_function of adapter-javascript {
+    title 'Testgate JavaScript adapter'
+    include *, * -> adapter-javascript, adapter-javascript -> *
+  }
+
+  dynamic view adapter_javascript_select_flow {
+    title 'JavaScript test selection flow'
+    adapter-javascript.fixtures -> adapter-javascript.adapter 'select({ argv, cwd, env, changed, base, full }): parseCommand/inspect, passthrough guards, selectNative (Jest/Vitest) or selectNode (node --test import graph), argvLimit check'
+    adapter-javascript.fixtures <- adapter-javascript.adapter '{ argv, mode, reason } (subset | full | none | passthrough; error or budget exhaustion -> passthrough)'
+  }
+}

@@ -47,17 +47,12 @@ Ratchet の「GitHub がジョブを起動しない時の手元 CI」は、PR he
 
 ## 状態と出口
 
-```mermaid
-stateDiagram-v2
-    [*] --> 判定
-    判定 --> 実行: 条件が一つでも欠ける
-    判定 --> 止めた: 4条件がそろう
-    止めた --> 判定: ファイルを名指し / TESTGATE_FULL=1
-    止めた --> CI: push して下書きPR
-    CI --> [*]: 緑、ready、merge
-    CI --> 判定: ジョブが起動しない（TESTGATE_FULL=1）
-    実行 --> [*]
-```
+フロー図は `diagrams show core_ci_first_flow`（正本: `docs/architecture/modules/core/module.c4`）。
+
+- 条件が一つでも欠ける → そのまま実行して終了する。
+- 4条件がそろう → 実行せず終了値3・`refused` 行を記録し、次の一手へ案内する:
+  - ファイルを名指し、または `TESTGATE_FULL=1` で再実行する（判定へ戻る）。
+  - push して下書き PR を開く（CI が緑なら ready → merge。ジョブが起動しない時は `TESTGATE_FULL=1` で手元実行へ戻る）。
 
 状態は保存しないので、再起動で残るものは無い。全体の解除は目印ファイルを消す。
 

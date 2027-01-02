@@ -1,0 +1,55 @@
+{
+  "id": "testgate-baseline",
+  "version": "1",
+  "initial": "unestablished",
+  "states": {
+    "unestablished": {
+      "tags": ["open-ended"],
+      "description": "No full-pass commit baseline exists for this repo root and entry key; ends when a stable full run passes.",
+      "on": {
+        "FULL_PASS_STABLE": {
+          "target": "established",
+          "description": "Record HEAD in state.json lastFullPassByEntry[root][key] when treeStable !== false."
+        },
+        "NO_CHANGE_OR_NONE": {
+          "target": "unestablished",
+          "description": "Promote to full establish run instead of skipping; stays unestablished until it passes stably."
+        },
+        "RUN_FAILED_OR_UNSTABLE": {
+          "target": "unestablished",
+          "description": "Do not record baseline; next run retries establish if needed."
+        },
+        "PASSTHROUGH": {
+          "target": "unestablished",
+          "description": "Do not convert to establish or record baseline."
+        }
+      }
+    },
+    "established": {
+      "tags": ["open-ended"],
+      "description": "A full-pass commit baseline exists in state.json for this repo root and entry key; persists across restarts until unreadable or reset.",
+      "on": {
+        "FULL_PASS_STABLE": {
+          "target": "established",
+          "description": "Advance stored commit baseline to HEAD when treeStable !== false."
+        },
+        "NO_CHANGE_OR_NONE": {
+          "target": "established",
+          "description": "Skip tests (mode none) and keep the existing commit baseline."
+        },
+        "RUN_FAILED_OR_UNSTABLE": {
+          "target": "established",
+          "description": "Keep the prior commit baseline unchanged."
+        },
+        "PASSTHROUGH": {
+          "target": "established",
+          "description": "Leave execution and stored commit baseline unchanged."
+        },
+        "STATE_RESET_OR_UNREADABLE": {
+          "target": "unestablished",
+          "description": "Missing/unreadable state.json or missing entry key returns to unestablished; next passing full run self-recovers."
+        }
+      }
+    }
+  }
+}
