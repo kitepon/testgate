@@ -1,0 +1,68 @@
+model {
+  adapter-dotnet = module 'Testgate .NET adapter (dotnet test)' {
+    description 'Detects, selects affected test projects and test classes by reading solutions, csproj files, and C# source without invoking dotnet, parses and strips VSTest/RTK output, and provides the stopped stage-2 prune adapter for .NET.'
+    metadata {
+      stateless 'Selection and output parsing are pure per-invocation functions; the temp .slnf directory is a content-hashed cache that does not govern subsequent decisions.'
+    }
+
+    p_adapter = port 'adapter contract v0.6: adapter-dotnet (detect, select, parseOutput, stripCounts)' {
+      metadata { entry 'adapters/dotnet/adapter.mjs' }
+    }
+    p_prune = port 'prune adapter contract: adapter-dotnet (stopped stage 2)' {
+      metadata { entry 'adapters/dotnet/prune.mjs' }
+    }
+
+    select_adapter = part 'Selection adapter (dotnet test)' {
+      metadata { source 'adapters/dotnet/adapter.mjs' }
+    }
+    prune_adapter = part 'Prune adapter (stopped stage 2)' {
+      metadata { source 'adapters/dotnet/prune.mjs' }
+    }
+    fixtures = part 'Test fixtures' {
+      metadata { source 'adapters/dotnet/fixtures/' }
+    }
+
+    slnf_cache = store 'temp .slnf files'
+  }
+
+  adapter-dotnet.select_adapter -[writes]-> adapter-dotnet.slnf_cache {
+    metadata { caller 'adapters/dotnet/adapter.mjs#writeSlnf' }
+  }
+  adapter-dotnet.select_adapter -[writes]-> adapter-dotnet.slnf_cache {
+    metadata { caller 'adapters/dotnet/adapter.mjs#sweepSlnf' }
+  }
+  adapter-dotnet.prune_adapter -[wire]-> system.p_programs 'git ls-files (*.csproj)' {
+    metadata { caller 'adapters/dotnet/prune.mjs#detect' }
+  }
+  adapter-dotnet.prune_adapter -[wire]-> system.p_programs 'git ls-files' {
+    metadata { caller 'adapters/dotnet/prune.mjs#copyRepository' }
+  }
+  adapter-dotnet.prune_adapter -[wire]-> system.p_programs 'dotnet --version' {
+    metadata { caller 'adapters/dotnet/prune.mjs#toolsReady' }
+  }
+  adapter-dotnet.prune_adapter -[wire]-> system.p_programs 'dotnet / dotnet-stryker / taskkill' {
+    metadata { caller 'adapters/dotnet/prune.mjs#runCommand' }
+  }
+}
+
+views {
+  view adapter_dotnet_function of adapter-dotnet {
+    title 'Testgate .NET adapter'
+    include *, * -> adapter-dotnet, adapter-dotnet -> *
+  }
+
+  dynamic view adapter_dotnet_select_flow {
+    title '.NET test selection and temp .slnf generation'
+    adapter-dotnet.select_adapter -> adapter-dotnet.slnf_cache 'sweep expired .slnf and write hash-named .slnf for multiple projects'
+  }
+
+  dynamic view adapter_dotnet_prune_flow {
+    title '.NET mutation pruning flow (stopped stage 2)'
+    adapter-dotnet.prune_adapter -> system.p_programs 'git ls-files to detect csproj and copy tracked files'
+    adapter-dotnet.prune_adapter <- system.p_programs 'tracked file list'
+    adapter-dotnet.prune_adapter -> system.p_programs 'check dotnet --version and installed Stryker.NET'
+    adapter-dotnet.prune_adapter <- system.p_programs 'tool readiness'
+    adapter-dotnet.prune_adapter -> system.p_programs 'run dotnet msbuild, dotnet-stryker enumerate, and dotnet test --logger trx'
+    adapter-dotnet.prune_adapter <- system.p_programs 'build/enumeration/TRX output and exit status'
+  }
+}

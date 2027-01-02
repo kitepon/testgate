@@ -1,0 +1,89 @@
+model {
+  adapter-pytest = module 'Testgate Python adapter (pytest, unittest)' {
+    description 'Detects pytest and unittest invocations, delegates pytest selection to pytest-testmon, parses and strips pytest output, and runs cosmic-ray mutation pruning via a Python driver and pytest plugin.'
+    metadata {
+      stateless 'Each call is a single invocation without persistent adapter-owned state transitions; .testmondata is owned by pytest-testmon and prune runs write fresh output files into the caller-provided runDir.'
+    }
+
+    p_adapter = port 'adapter contract v0.6 (detect, select, parseOutput, stripCounts)' {
+      metadata { entry 'adapters/pytest/adapter.mjs' }
+    }
+    p_prune = port 'prune adapter contract (detect, name, prune)' {
+      metadata { entry 'adapters/pytest/prune.mjs' }
+    }
+
+    adapter = part 'Selection and output adapter' {
+      metadata { source 'adapters/pytest/adapter.mjs' }
+    }
+    prune = part 'Prune adapter (Node host)' {
+      metadata { source 'adapters/pytest/prune.mjs' }
+    }
+    prune_driver = part 'Mutation driver (Python / cosmic-ray)' {
+      metadata { source 'adapters/pytest/py/prune_driver.py' }
+    }
+    prune_plugin = part 'Pytest prune plugin (Python)' {
+      metadata { source 'adapters/pytest/py/testgate_prune_plugin.py' }
+    }
+    fixtures = part 'Test fixtures (sample packages)' {
+      metadata { source ['adapters/pytest/fixtures/prune/pkg/', 'adapters/pytest/fixtures/repo/pkg/'] }
+    }
+  }
+
+  adapter-pytest.adapter -[wire]-> system.p_programs 'pytest --help probe' {
+    metadata { caller 'adapters/pytest/adapter.mjs#probeHelp' }
+  }
+  adapter-pytest.prune -[wire]-> system.p_programs 'python venv, pip, and pytest probe' {
+    metadata { caller 'adapters/pytest/prune.mjs#runSync' }
+  }
+  adapter-pytest.prune -[wire]-> system.p_programs 'pytest baseline run and driver process' {
+    metadata { caller 'adapters/pytest/prune.mjs#runChild' }
+  }
+  adapter-pytest.prune -[wire]-> adapter-pytest.prune_driver 'enumerate / run JSON config' {
+    metadata {
+      caller 'adapters/pytest/prune.mjs#runChild'
+      callee 'adapters/pytest/py/prune_driver.py#main'
+    }
+  }
+  adapter-pytest.prune -[wire]-> adapter-pytest.prune_plugin 'baseline pytest -p testgate_prune_plugin' {
+    metadata {
+      caller 'adapters/pytest/prune.mjs#runChild'
+      callee 'adapters/pytest/py/testgate_prune_plugin.py#pytest_configure'
+    }
+  }
+  adapter-pytest.prune_driver -[wire]-> system.p_programs 'pytest per mutant' {
+    metadata { caller 'adapters/pytest/py/prune_driver.py#run_pytest' }
+  }
+  adapter-pytest.prune_driver -[wire]-> adapter-pytest.prune_plugin 'mutant pytest -p testgate_prune_plugin' {
+    metadata {
+      caller 'adapters/pytest/py/prune_driver.py#run_pytest'
+      callee 'adapters/pytest/py/testgate_prune_plugin.py#pytest_configure'
+    }
+  }
+}
+
+views {
+  view adapter_pytest_function of adapter-pytest {
+    title 'Testgate Python adapter (pytest, unittest)'
+    include *, * -> adapter-pytest, adapter-pytest -> *
+  }
+
+  dynamic view adapter_pytest_select_flow {
+    title 'pytest/unittest detection and selection via pytest-testmon'
+    adapter-pytest.adapter -> system.p_programs 'probe <runner> --help for --testmon'
+    adapter-pytest.adapter <- system.p_programs 'help text or error'
+  }
+
+  dynamic view adapter_pytest_prune_flow {
+    title 'cosmic-ray mutation pruning run'
+    adapter-pytest.prune -> system.p_programs 'ensure cosmic-ray venv and locate project python'
+    adapter-pytest.prune <- system.p_programs 'ready tool and pytest python paths'
+    adapter-pytest.prune -> adapter-pytest.prune_plugin 'baseline pytest -p testgate_prune_plugin'
+    adapter-pytest.prune <- adapter-pytest.prune_plugin 'baseline test list and failures JSONL'
+    adapter-pytest.prune -> adapter-pytest.prune_driver 'enumerate JSON config'
+    adapter-pytest.prune <- adapter-pytest.prune_driver 'sampled mutant specs JSON'
+    adapter-pytest.prune -> adapter-pytest.prune_driver 'run JSON config'
+    adapter-pytest.prune_driver -> adapter-pytest.prune_plugin 'mutant pytest -p testgate_prune_plugin'
+    adapter-pytest.prune_driver <- adapter-pytest.prune_plugin 'per-test outcome facts JSONL'
+    adapter-pytest.prune <- adapter-pytest.prune_driver 'mutant results JSONL'
+  }
+}
